@@ -47,3 +47,37 @@ describe("MetricChart stacking", () => {
     expect(document.querySelectorAll("path[stroke]").length).toBe(2);
   });
 });
+
+describe("time-aware charts", () => {
+  const vals = { values: [1, 2, 3], color: "#111", label: "a" };
+
+  function firstTwoXs(): number[] {
+    const d = document.querySelector("path[stroke]")?.getAttribute("d") ?? "";
+    return Array.from(d.matchAll(/[ML]([\d.]+),/g)).map((m) => Number(m[1]));
+  }
+
+  it("spaces points evenly when given no timestamps", () => {
+    render(<MetricChart {...common} series={[vals]} />);
+    const xs = firstTwoXs();
+    expect(xs[1] - xs[0]).toBeCloseTo(xs[2] - xs[1], 1);
+  });
+
+  it("lays points out by elapsed time, so a gap in sampling shows as one", () => {
+    // 2s, then 20s later: the second span must be far wider.
+    render(<MetricChart {...common} series={[vals]} timestamps={[0, 2000, 22000]} />);
+    const xs = firstTwoXs();
+    expect(xs[2] - xs[1]).toBeGreaterThan((xs[1] - xs[0]) * 5);
+  });
+
+  it("starts at the left edge and ends at the right", () => {
+    render(<MetricChart {...common} series={[vals]} timestamps={[1000, 2000, 9000]} />);
+    const xs = firstTwoXs();
+    expect(xs[0]).toBe(0);
+    expect(xs[2]).toBeCloseTo(600, 0);
+  });
+
+  it("survives every sample sharing a timestamp", () => {
+    render(<MetricChart {...common} series={[vals]} timestamps={[5, 5, 5]} />);
+    expect(firstTwoXs().every((x) => Number.isFinite(x))).toBe(true);
+  });
+});

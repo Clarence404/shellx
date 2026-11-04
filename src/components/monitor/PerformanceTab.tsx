@@ -194,6 +194,7 @@ export function PerformanceTab({
 }) {
   const t = useT();
   const latest = snapshots[snapshots.length - 1];
+  const stamps = snapshots.map((s) => s.ts);
   if (!latest) return null;
   const mem = latest.memory;
   const net = netRate(latest);
@@ -226,6 +227,7 @@ export function PerformanceTab({
         <MetricChart
           height={74}
           intervalSecs={intervalSecs}
+          timestamps={stamps}
           max={100}
           stacked
           format={(v) => `${v.toFixed(1)} %`}
@@ -299,6 +301,7 @@ export function PerformanceTab({
         <MetricChart
           height={60}
           intervalSecs={intervalSecs}
+          timestamps={stamps}
           format={(v) => fmtRate(v)}
           series={[
             { values: series(snapshots, (s) => netRate(s).rx), color: "var(--success)", label: "rx" },
@@ -322,6 +325,7 @@ export function PerformanceTab({
         <MetricChart
           height={60}
           intervalSecs={intervalSecs}
+          timestamps={stamps}
           format={(v) => fmtRate(v)}
           series={[
             { values: series(snapshots, (s) => s.diskIo.readBytesPerSec), color: "var(--warn)", label: "read" },

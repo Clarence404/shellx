@@ -64,6 +64,7 @@ export function DiskTab({
 }) {
   const t = useT();
   const latest = snapshots[snapshots.length - 1];
+  const stamps = snapshots.map((s) => s.ts);
   if (!latest) return null;
   const io = latest.diskIo;
 
@@ -102,6 +103,7 @@ export function DiskTab({
         <MetricChart
           height={74}
           intervalSecs={intervalSecs}
+          timestamps={stamps}
           format={(v) => fmtRate(v)}
           series={[
             { values: series(snapshots, (s) => s.diskIo.readBytesPerSec), color: "var(--warn)", label: "read" },

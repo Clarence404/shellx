@@ -1,6 +1,6 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { ShieldAlert, Server } from "lucide-react";
-import { useMonitorStore } from "../state/monitor";
+import { useMonitorStore, withinWindow } from "../state/monitor";
 import { onMonitorUnsupported } from "../ipc/monitor";
 import { claimMonitor, releaseMonitor } from "../state/monitorBridge";
 import { useAlerts, alertsFor } from "../state/alerts";
@@ -22,6 +22,16 @@ type SubTab = "performance" | "process" | "disk" | "container" | "alerts";
 
 const INTERVALS = [1, 2, 5, 10, 30] as const;
 type IntervalSecs = typeof INTERVALS[number];
+
+/** How far back the charts look. History is kept for an hour regardless;
+ *  this only chooses how much of it is drawn, so switching is instant and
+ *  costs no extra polling. */
+const WINDOWS = [
+  { secs: 60, label: "1m" },
+  { secs: 300, label: "5m" },
+  { secs: 900, label: "15m" },
+  { secs: 3600, label: "1h" },
+] as const;
 
 
 function HostStrip({ title, system, memory, tier, switcher }: {
@@ -156,7 +166,10 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
   const [subTab, setSubTab] = useState<SubTab>("performance");
   const [unsupported, setUnsupported] = useState(false);
   const [intervalSecs, setIntervalSecs] = useState<IntervalSecs>(2);
-  const snapshots = useMonitorStore((s) => s.snapshots[connectionId]) ?? EMPTY;
+  const [windowSecs, setWindowSecs] = useState<number>(300);
+  const all = useMonitorStore((s) => s.snapshots[connectionId]) ?? EMPTY;
+  // Charts read the window; "latest" is the same sample either way.
+  const snapshots = useMemo(() => withinWindow(all, windowSecs), [all, windowSecs]);
   const latest = snapshots[snapshots.length - 1];
   // The connection's saved name is the title the user recognizes — prefer
   // it over the remote's own hostname.
@@ -251,6 +264,18 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
             </button>
           )}
           <div style={{ flex: 1 }} />
+          <span style={{ fontSize: 11, color: "var(--text-3)" }}>{t("Window")}</span>
+          <select
+            value={windowSecs}
+            aria-label={t("Chart window")}
+            onChange={(e) => setWindowSecs(Number(e.target.value))}
+            style={{
+              fontSize: 11, background: "var(--panel-2)", color: "var(--text-2)",
+              border: "1px solid var(--border)", borderRadius: 6, padding: "3px 6px", cursor: "pointer",
+            }}
+          >
+            {WINDOWS.map((w) => <option key={w.secs} value={w.secs}>{w.label}</option>)}
+          </select>
           <span style={{ fontSize: 11, color: "var(--text-3)" }}>{t("Refresh")}</span>
           <select value={intervalSecs} onChange={(e) => setIntervalSecs(Number(e.target.value) as IntervalSecs)} style={{
             fontSize: 11, background: "var(--panel-2)", color: "var(--text-2)",

@@ -436,6 +436,8 @@ const zh: Record<string, string> = {
   "iowait": "等待 IO",
   // Monitor depth, phase 2 (v1.1)
   "Stalled": "阻塞",
+  "Window": "窗口",
+  "Chart window": "图表时间窗口",
   "Share of the last 10s with tasks stalled waiting on this": "最近 10 秒内有任务因等待它而阻塞的时间占比",
   "retrans": "重传",
   "Retransmitted segments as a share of those sent": "重传报文占已发送报文的比例",

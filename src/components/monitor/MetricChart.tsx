@@ -11,8 +11,13 @@ export interface ChartSeries {
 
 interface Props {
   series: ChartSeries[];
-  /** Seconds between samples, for the "Ns ago" readout. */
+  /** Seconds between samples, for the "Ns ago" readout. Ignored when
+   *  `timestamps` is given. */
   intervalSecs: number;
+  /** Sample times in ms. With these the x axis is laid out by time and
+   *  the tooltip reports a real age — both matter once a window mixes
+   *  2-second foreground samples with 10-second background ones. */
+  timestamps?: number[];
   /** How each series value renders in the tooltip. */
   format: (v: number) => string;
   height?: number;
@@ -32,7 +37,7 @@ const VW = 600; // internal viewBox width; scales to container via width:100%
  * a tooltip reading the value(s) at that time and how long ago it was.
  * The SVG scales with its card; the stroke stays crisp via non-scaling.
  */
-export function MetricChart({ series, intervalSecs, format, height = 74, max, stacked }: Props) {
+export function MetricChart({ series, intervalSecs, timestamps, format, height = 74, max, stacked }: Props) {
   const t = useT();
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -46,10 +51,18 @@ export function MetricChart({ series, intervalSecs, format, height = 74, max, st
     : null;
   const ceil = max ?? Math.max(1, ...(stackTops ?? series.map((s) => s.values)).flat());
 
+  // With timestamps, x follows elapsed time so a gap in sampling shows
+  // as a gap; without them the points are evenly spaced as before.
+  const span = timestamps && timestamps.length > 1
+    ? Math.max(1, timestamps[timestamps.length - 1] - timestamps[0])
+    : 0;
+  const xAt = (i: number) =>
+    span > 0 && timestamps ? ((timestamps[i] - timestamps[0]) / span) * VW : (i / (n - 1)) * VW;
+
   function path(vals: number[], close: boolean): string {
     if (vals.length < 2) return "";
     const pts = vals.map((v, i) => {
-      const x = (i / (n - 1)) * VW;
+      const x = xAt(i);
       const y = height - (v / ceil) * (height - 4) - 2;
       return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
     });
@@ -65,8 +78,11 @@ export function MetricChart({ series, intervalSecs, format, height = 74, max, st
     setHoverIdx(Math.round(frac * (n - 1)));
   }
 
-  const hoverX = hoverIdx != null && n > 1 ? (hoverIdx / (n - 1)) * 100 : 0;
-  const secsAgo = hoverIdx != null ? (n - 1 - hoverIdx) * intervalSecs : 0;
+  const hoverX = hoverIdx != null && n > 1 ? (xAt(hoverIdx) / VW) * 100 : 0;
+  const secsAgo = hoverIdx == null ? 0
+    : timestamps && timestamps.length > 0
+      ? Math.round((timestamps[timestamps.length - 1] - timestamps[hoverIdx]) / 1000)
+      : (n - 1 - hoverIdx) * intervalSecs;
 
   return (
     <div
