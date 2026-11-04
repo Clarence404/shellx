@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { RefreshCw, FolderPlus } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRailFiles } from "../state/railFiles";
@@ -61,6 +62,7 @@ export interface RemoteAdapter {
 }
 
 export function LocalPane({ remote }: { remote?: RemoteAdapter } = {}) {
+  const t = useT();
   const leftPath = useRailFiles((s) => s.leftPath);
   const entries = useRailFiles((s) => s.leftEntries);
   const loading = useRailFiles((s) => s.leftLoading);
@@ -427,7 +429,7 @@ export function LocalPane({ remote }: { remote?: RemoteAdapter } = {}) {
       {blankMenu && (
         <HostContextMenu
           x={blankMenu.x} y={blankMenu.y}
-          items={buildFolderMenuItems(folderActions)}
+          items={buildFolderMenuItems(folderActions, t)}
           onClose={() => setBlankMenu(null)}
         />
       )}

@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { HostContextMenu, type MenuItem } from "./HostContextMenu";
+import { useT } from "../i18n";
 import { useIconSizes } from "../state/settings";
 import type { EntryKind } from "../types/sftp";
 
@@ -23,18 +24,18 @@ export interface FolderMenuHandlers {
 /** Build the "This folder" section as MenuItems. Used by FileRow's
  *  extended context menu AND by empty-area right-click handlers in
  *  LocalPane / RemotePane / FileBrowserView (via buildFolderMenuItems). */
-export function buildFolderMenuItems(h: FolderMenuHandlers): MenuItem[] {
+export function buildFolderMenuItems(h: FolderMenuHandlers, t: (key: string) => string): MenuItem[] {
   const items: MenuItem[] = [];
   if (h.onNewFolder) items.push({
-    label: "New folder", onClick: h.onNewFolder,
+    label: t("New folder"), onClick: h.onNewFolder,
     icon: <FolderPlus size={12} />,
   });
   if (h.onUpload) items.push({
-    label: "Upload here", onClick: h.onUpload,
+    label: t("Upload here"), onClick: h.onUpload,
     icon: <Upload size={12} />,
   });
   if (h.onRefresh) items.push({
-    label: "Refresh", onClick: h.onRefresh,
+    label: t("Refresh"), onClick: h.onRefresh,
     icon: <RefreshCw size={12} />,
   });
   return items;
@@ -153,6 +154,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function FileRow({ name, kind, size, onOpen, onRename, onDelete, onDownload, onOpenInEditor, onSendToRemote, disabled, selected, onClick, folderActions, extraItems }: Props) {
+  const t = useT();
   const iconSizes = useIconSizes();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
@@ -196,29 +198,29 @@ export function FileRow({ name, kind, size, onOpen, onRename, onDelete, onDownlo
   // adapts to whether the row is a file or a directory.
   const isDir = kind === "directory";
   const items: MenuItem[] = [
-    { kind: "section", label: isDir ? "This folder" : "This file" },
+    { kind: "section", label: isDir ? t("This folder") : t("This file") },
     ...(onOpenInEditor && !isDir ? [{
-      label: "Open in external editor", onClick: onOpenInEditor,
+      label: t("Open in external editor"), onClick: onOpenInEditor,
       icon: <FilePen size={12} />,
     } as MenuItem] : []),
     ...(onDownload ? [{
-      label: "Download", onClick: onDownload,
+      label: t("Download"), onClick: onDownload,
       icon: <Download size={12} />,
     } as MenuItem] : []),
     ...(onSendToRemote ? [{
-      label: "Send to remote", onClick: onSendToRemote,
+      label: t("Send to remote"), onClick: onSendToRemote,
       icon: <ArrowRightToLine size={12} />,
     } as MenuItem] : []),
-    { label: "Rename", onClick: startRename, icon: <Edit size={12} /> },
-    { label: "Delete", onClick: onDelete, variant: "danger", icon: <Trash2 size={12} /> },
+    { label: t("Rename"), onClick: startRename, icon: <Edit size={12} /> },
+    { label: t("Delete"), onClick: onDelete, variant: "danger", icon: <Trash2 size={12} /> },
   ];
-  const folderItems = folderActions ? buildFolderMenuItems(folderActions) : [];
+  const folderItems = folderActions ? buildFolderMenuItems(folderActions, t) : [];
   if (folderItems.length > 0) {
     items.push({ kind: "separator" });
     // When the row itself is a directory, the first section already read
     // "This folder" — the parent-scope group needs a different label to
     // avoid two identical section headers stacked next to each other.
-    items.push({ kind: "section", label: isDir ? "Parent folder" : "This folder" });
+    items.push({ kind: "section", label: isDir ? t("Parent folder") : t("This folder") });
     items.push(...folderItems);
   }
   if (extraItems) items.push(...extraItems);

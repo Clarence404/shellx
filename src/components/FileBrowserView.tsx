@@ -329,7 +329,7 @@ export function FileBrowserView({ connectionId }: Props) {
       {blankMenu && (
         <HostContextMenu
           x={blankMenu.x} y={blankMenu.y}
-          items={[...buildFolderMenuItems(folderActions), ...activityItems]}
+          items={[...buildFolderMenuItems(folderActions, t), ...activityItems]}
           onClose={() => setBlankMenu(null)}
         />
       )}

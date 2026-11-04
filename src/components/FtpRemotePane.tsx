@@ -490,7 +490,7 @@ export function FtpRemotePane() {
       {blankMenu && (
         <HostContextMenu
           x={blankMenu.x} y={blankMenu.y}
-          items={buildFolderMenuItems(folderActions)}
+          items={buildFolderMenuItems(folderActions, t)}
           onClose={() => setBlankMenu(null)}
         />
       )}
