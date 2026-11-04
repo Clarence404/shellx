@@ -33,7 +33,7 @@ ShellX is a desktop app that gives you:
 - **Import & export** — pull machines straight out of `~/.ssh/config` (wildcards, `Match` blocks and `Include` lines are reported as skipped rather than dropped), or carry a whole setup to another computer as one JSON file: hosts, tunnel rules, and optionally your settings. Passwords and key passphrases stay in the OS keychain and are never written to the file — the file only records which hosts had one, so the import can tell you what will ask again
 - **Light or dark theme** — Light is default; toggle to Dark in Settings and the whole app (including the terminal palette) follows
 - **Bilingual interface** — switch the whole UI between English and Chinese in Settings, applied live
-- **Split panes** — drag a tab onto the edge of a pane to split it, onto the middle to swap the two, or onto the outer band of the area for a full-width row or full-height column. Same-direction splits stay evenly divided; drag a divider to resize, double-click it to level the row. Each pane switches its own Terminal / Files / Tunnels / Monitor
+- **Split panes** — drag a tab onto the edge of a pane to split it, onto the middle to swap the two, or onto the outer band of the area for a full-width row or full-height column. Same-direction splits stay evenly divided; drag a divider to resize, double-click it to level the row. Each pane switches its own Terminal / Files / Tunnels / Monitor from a labelled rail down its right edge, which folds away to nothing when you want the width back — right-click anywhere in a pane, or press Ctrl+1 to Ctrl+4, to switch without it
 - **Advanced settings** — Settings → Advanced tunes SSH connect timeout and keepalive, concurrent SFTP transfers, terminal scrollback, session and tunnel reconnect delay and attempt limit, and how much detail the logs record
 - **Auto-update** — checks for new releases on startup (can be disabled); a "what's new" dialog shows the release notes and offers a one-click download and relaunch (or skip that version); the titlebar's download button opens an update center that checks on demand and keeps the answer on screen, or check manually any time from Settings → About; releases are signed with a Minisign key
 
@@ -208,6 +208,8 @@ pnpm tsc --noEmit
 | Search in terminal      | `Ctrl+Shift+F`                   | `Ctrl+Shift+F`                   |
 | Snippets                | `Ctrl+Shift+K`                   | `Cmd+Shift+K`                    |
 | Terminal copy / paste   | `Ctrl+Shift+C` / `Ctrl+Shift+V`  | `Ctrl+Shift+C` / `Ctrl+Shift+V`  |
+| Switch the pane's view  | `Ctrl+1` … `Ctrl+4`              | `Cmd+1` … `Cmd+4`                |
+| Fold the activity rail  | `Ctrl+Shift+A`                   | `Cmd+Shift+A`                    |
 
 Windows/Linux use `Ctrl+Shift+T` / `Ctrl+Shift+W` (not `Ctrl+T` / `Ctrl+W`) so they don't collide with terminal-inside-terminal muscle memory (`Ctrl+T` and `Ctrl+W` are common bash/tmux bindings).
 
