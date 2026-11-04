@@ -19,6 +19,7 @@ import { fmtKb, fmtUptime } from "./monitor/format";
 import { useWidthTier, type WidthTier } from "./monitor/useWidth";
 import { TriangleAlert } from "lucide-react";
 import { useT } from "../i18n";
+import { activityMenuItems } from "./paneChrome";
 
 type SubTab = "performance" | "cpu" | "memory" | "network" | "process" | "disk" | "container" | "alerts";
 
@@ -303,7 +304,9 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
         {!waiting && subTab === "cpu" && <CpuTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "memory" && <MemoryTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "network" && <NetworkTab snapshots={snapshots} intervalSecs={intervalSecs} />}
-        {!waiting && subTab === "process" && <ProcessTab processes={latest?.processes ?? []} />}
+        {!waiting && subTab === "process" && (
+          <ProcessTab processes={latest?.processes ?? []} extraItems={activityMenuItems(connectionId, t)} />
+        )}
         {!waiting && subTab === "disk" && <DiskTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "container" && <ContainerTab containers={latest?.containers ?? []} loaded={latest?.containersLoaded ?? false} denied={latest?.system.dockerDenied ?? false} />}
         {!waiting && subTab === "alerts" && <AlertsTab alerts={alerts} units={latest?.failedUnits ?? []} />}

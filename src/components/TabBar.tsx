@@ -6,7 +6,7 @@ import { useHostsStore } from "../state/hosts";
 import { usePaneDrag } from "../state/paneDrag";
 import { useSessions } from "../state/sessions";
 import { paneIds } from "../state/paneTree";
-import { PaneBadge } from "./paneChrome";
+import { PaneBadge, activityMenuItems } from "./paneChrome";
 import type { HostInfo } from "../types/host";
 import { useT } from "../i18n";
 
@@ -203,6 +203,8 @@ export function TabBar({
         onClick: () => void navigator.clipboard.writeText(address),
       });
     }
+
+    items.push(...activityMenuItems(id, t));
 
     items.push({ kind: "separator" });
     items.push({ label: t("Close"), onClick: () => onClose(id) });

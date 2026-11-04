@@ -1,8 +1,9 @@
-import { Monitor, Folder, Network, Activity, ChevronRight, ChevronLeft } from "lucide-react";
+import { Monitor, Folder, Network, Activity, ChevronRight } from "lucide-react";
+import type { MenuItem } from "./HostContextMenu";
 import { useSessions } from "../state/sessions";
 import { useHostsStore } from "../state/hosts";
 import { useSettingsStore } from "../state/settings";
-import { usePaneRail } from "../state/paneRail";
+import { usePaneRail, toggleRail } from "../state/paneRail";
 import { activitiesFor, clampActivity } from "../state/activities";
 import type { ActivityKind } from "../types/connection";
 import { useT } from "../i18n";
@@ -20,8 +21,11 @@ import { useT } from "../i18n";
  * labelled, and in the same place in all four activities; it costs the
  * pane width rather than a row, so a terminal keeps every line.
  *
- * It folds away to a thin tab for anyone who wants the width back — one
- * switch for the whole window, remembered across launches.
+ * It folds away to nothing at all for anyone who wants the width back —
+ * one switch for the whole window, remembered across launches. Folded,
+ * the way back is the right-click menu (every pane menu carries the same
+ * block, see activityMenuItems) and Ctrl+1..4; the first fold says so in
+ * a toast, because a control that leaves no trace has to.
  */
 
 const ICON: Record<ActivityKind, (size: number) => React.ReactNode> = {
@@ -49,26 +53,9 @@ export function PaneActivityRail({ sessionId }: { sessionId: string }) {
   // no handle to unfold one either.
   if (options.length < 2) return null;
 
-  if (collapsed) {
-    return (
-      <button
-        data-pane-activities
-        title={t("Show the activity rail")}
-        aria-label={t("Show the activity rail")}
-        onClick={(e) => { e.stopPropagation(); usePaneRail.getState().toggle(); }}
-        style={{
-          flex: "none", width: 13, border: "none", padding: 0, cursor: "pointer",
-          display: "flex", alignItems: "center", justifyContent: "center",
-          background: "var(--panel-2)", borderLeft: "1px solid var(--border)",
-          color: "var(--text-3)",
-        }}
-        onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = "var(--accent)"; }}
-        onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = "var(--text-3)"; }}
-      >
-        <ChevronLeft size={11} />
-      </button>
-    );
-  }
+  // Folded means gone: no strip, no handle, no 13px of chrome. The
+  // right-click menus and the keyboard are the way back.
+  if (collapsed) return null;
 
   return (
     <div
@@ -94,7 +81,7 @@ export function PaneActivityRail({ sessionId }: { sessionId: string }) {
       <button
         title={t("Hide the activity rail")}
         aria-label={t("Hide the activity rail")}
-        onClick={(e) => { e.stopPropagation(); usePaneRail.getState().toggle(); }}
+        onClick={(e) => { e.stopPropagation(); toggleRail(); }}
         style={{
           marginTop: "auto", width: 40, height: 20, borderRadius: 6, border: "none",
           background: "transparent", color: "var(--text-3)", cursor: "pointer",
@@ -136,6 +123,48 @@ function RailButton({ label, icon, active, onClick }: {
       {icon}{label}
     </button>
   );
+}
+
+/**
+ * The activity block every context menu carries: jump straight to a
+ * view, then fold the rail away or bring it back.
+ *
+ * Listing the views rather than only "show the activity rail" is what
+ * makes folding a way of working instead of a penalty — otherwise every
+ * switch costs unfold, click, fold. Returns nothing for a session with
+ * one activity, so a local shell's menu is left alone.
+ */
+export function activityMenuItems(
+  sessionId: string,
+  t: (key: string) => string,
+): MenuItem[] {
+  const { sessions, activeActivity } = useSessions.getState();
+  const session = sessions.find((x) => x.id === sessionId);
+  const mode = useHostsStore.getState().hosts
+    .find((h) => h.id === (session?.host_id ?? ""))?.connection_mode ?? "terminal_only";
+  const options = activitiesFor(session, mode);
+  if (options.length < 2) return [];
+  const current = clampActivity(activeActivity[sessionId], options);
+  const collapsed = usePaneRail.getState().collapsed;
+
+  return [
+    { kind: "separator" },
+    { kind: "section", label: t("Switch to") },
+    ...options.map((o, i): MenuItem => ({
+      label: `${t(o.label)}${o.id === current ? " ✓" : ""}  (Ctrl+${i + 1})`,
+      icon: ICON[o.id](12),
+      onClick: () => {
+        useSessions.getState().setActive(sessionId);
+        useSessions.getState().setActivity(sessionId, o.id);
+      },
+    })),
+    { kind: "separator" },
+    {
+      label: `${collapsed ? t("Show the activity rail") : t("Hide the activity rail")}  (Ctrl+Shift+A)`,
+      icon: <ChevronRight size={12} style={{ transform: collapsed ? "rotate(180deg)" : undefined }} />,
+      onClick: () => toggleRail(),
+    },
+  ];
 }
 
 /**

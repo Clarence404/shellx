@@ -60,13 +60,11 @@ describe("PaneLayout", () => {
     expect(rail.style.position).not.toBe("absolute");
   });
 
-  it("the rail folds away to a handle and comes back", () => {
+  it("folding the rail leaves nothing behind, not even a handle", () => {
     render(<PaneLayout />);
     fireEvent.click(screen.getByLabelText("Hide the activity rail"));
     expect(screen.queryByLabelText("Files")).toBeNull();
-    // Folded away, but never gone: the handle is what brings it back.
-    fireEvent.click(screen.getByLabelText("Show the activity rail"));
-    expect(screen.getByLabelText("Files")).toBeInTheDocument();
+    expect(document.querySelector("[data-pane-activities]")).toBeNull();
   });
 
   it("folding the rail away folds it in every pane at once", () => {
@@ -76,7 +74,37 @@ describe("PaneLayout", () => {
     fireEvent.click(screen.getAllByLabelText("Hide the activity rail")[0]);
     // Chrome that is present on one pane and absent on its neighbour is
     // worse than either state.
-    expect(screen.getAllByLabelText("Show the activity rail")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-pane-activities]")).toHaveLength(0);
+  });
+
+  it("right-clicking a pane offers the activities, folded or not", () => {
+    useSessions.setState({ activeActivity: { a: "monitor" } });
+    render(<PaneLayout />);
+    // Monitor has no context menu of its own, so the pane's own is the
+    // one that answers — and it must switch, not merely offer to unfold.
+    fireEvent.contextMenu(document.querySelector('[data-pane-id="a"]')!);
+    fireEvent.click(screen.getByText("Files (Ctrl+2)"));
+    expect(useSessions.getState().activeActivity["a"]).toBe("files");
+  });
+
+  it("the pane menu brings a folded rail back", () => {
+    usePaneRail.setState({ collapsed: true });
+    render(<PaneLayout />);
+    fireEvent.contextMenu(document.querySelector('[data-pane-id="a"]')!);
+    fireEvent.click(screen.getByText(/Show the activity rail/));
+    expect(usePaneRail.getState().collapsed).toBe(false);
+    expect(screen.getByLabelText("Files")).toBeInTheDocument();
+  });
+
+  it("a view with its own menu keeps it — the pane does not open a second", () => {
+    render(<PaneLayout />);
+    const pane = document.querySelector('[data-pane-id="a"]')!;
+    // What the terminal and the file listing do: handle it themselves,
+    // which marks the event before it reaches the pane.
+    const inner = pane.querySelector('[data-surface="a"]')!;
+    inner.addEventListener("contextmenu", (e) => e.preventDefault());
+    fireEvent.contextMenu(inner);
+    expect(screen.queryByText(/Switch to/)).toBeNull();
   });
 
   it("the header row still carries identity, drag and pop only", () => {

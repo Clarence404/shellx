@@ -133,6 +133,11 @@ interface Props {
    *  right-click menu appends a "This folder" section (see Design #3).
    *  Undefined leaves the menu at just file-scope actions (back-compat). */
   folderActions?: FolderMenuHandlers;
+  /** Appended to the row's right-click menu verbatim. The session file
+   *  browser passes the activity block through here: the rows cover the
+   *  whole pane, so without it a right-click in a full listing offers no
+   *  way to leave for the monitor or the terminal. */
+  extraItems?: MenuItem[];
 }
 
 function formatBytes(bytes: number): string {
@@ -147,7 +152,7 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(1)} ${units[i]}`;
 }
 
-export function FileRow({ name, kind, size, onOpen, onRename, onDelete, onDownload, onOpenInEditor, onSendToRemote, disabled, selected, onClick, folderActions }: Props) {
+export function FileRow({ name, kind, size, onOpen, onRename, onDelete, onDownload, onOpenInEditor, onSendToRemote, disabled, selected, onClick, folderActions, extraItems }: Props) {
   const iconSizes = useIconSizes();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
@@ -160,6 +165,8 @@ export function FileRow({ name, kind, size, onOpen, onRename, onDelete, onDownlo
   }, [renaming]);
 
   function handleContextMenu(e: React.MouseEvent) {
+    // A disabled row (`..`) claims nothing, so the event travels on to
+    // the pane, which answers with the activity menu.
     if (disabled) return;
     e.preventDefault();
     // Stop propagation so the pane's empty-area onContextMenu doesn't
@@ -214,6 +221,7 @@ export function FileRow({ name, kind, size, onOpen, onRename, onDelete, onDownlo
     items.push({ kind: "section", label: isDir ? "Parent folder" : "This folder" });
     items.push(...folderItems);
   }
+  if (extraItems) items.push(...extraItems);
 
   const { Icon, color: iconColor } = iconForFile(name, kind);
 

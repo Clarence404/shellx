@@ -1,14 +1,19 @@
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import type { ProcessRow } from "../../types/monitor";
-import { HostContextMenu } from "../HostContextMenu";
+import { HostContextMenu, type MenuItem } from "../HostContextMenu";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useT } from "../../i18n";
 import { fmtKb } from "./format";
 
 type SortKey = "cpu" | "mem" | "rss";
 
-export function ProcessTab({ processes }: { processes: ProcessRow[] }) {
+export function ProcessTab({ processes, extraItems = [] }: {
+  processes: ProcessRow[];
+  /** The activity block, appended so a right-click on a process row is
+   *  not a dead end either — the table fills the pane. */
+  extraItems?: MenuItem[];
+}) {
   const t = useT();
   const [sortKey, setSortKey] = useState<SortKey>("cpu");
   const [filter, setFilter] = useState("");
@@ -124,6 +129,7 @@ export function ProcessTab({ processes }: { processes: ProcessRow[] }) {
             { label: `${t("Copy PID")} (${menu.row.pid})`, onClick: () => void writeText(String(menu.row.pid)) },
             { label: t("Copy process name"), onClick: () => void writeText(menu.row.name) },
             { label: t("Copy command line"), onClick: () => void writeText(menu.row.cmdline || menu.row.name) },
+            ...extraItems,
           ]}
         />
       )}

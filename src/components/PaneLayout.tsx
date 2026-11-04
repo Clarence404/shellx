@@ -6,7 +6,8 @@ import type { DragTarget } from "../state/paneDrag";
 import * as tree from "../state/paneTree";
 import type { DropZone, PaneNode } from "../state/paneTree";
 import { placeSurfaces, surfaceHost } from "./SessionSurfaces";
-import { PaneActivityRail, PaneBadge } from "./paneChrome";
+import { PaneActivityRail, PaneBadge, activityMenuItems } from "./paneChrome";
+import { HostContextMenu } from "./HostContextMenu";
 import { useT } from "../i18n";
 
 /** Outer band of the whole area: a drop here spans everything. */
@@ -344,14 +345,26 @@ function Pane({
   split: boolean;
   registerSlot: (sessionId: string, el: HTMLElement | null) => void;
 }) {
+  const t = useT();
   const session = useSessions((s) => s.sessions.find((x) => x.id === sessionId));
   const label = session?.label ?? sessionId;
   const closed = session?.state === "closed";
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
   return (
     <div
       data-pane-id={sessionId}
       onPointerDown={() => useSessions.getState().setActive(sessionId)}
+      onContextMenu={(e) => {
+        // Last resort for the views that have no menu of their own
+        // (tunnels, monitor). Anything that does — the terminal, a file
+        // listing, a process row — has already called preventDefault and
+        // put the same block in its own menu.
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        useSessions.getState().setActive(sessionId);
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
       style={{
         flex: 1, display: "flex", flexDirection: "column",
         minWidth: 0, minHeight: 0, position: "relative",
@@ -380,6 +393,15 @@ function Pane({
         />
         <PaneActivityRail sessionId={sessionId} />
       </div>
+      {menu && (
+        <HostContextMenu
+          x={menu.x} y={menu.y}
+          // The block opens with a separator, which has nothing to
+          // separate when it is the whole menu.
+          items={activityMenuItems(sessionId, t).slice(1)}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
   );
 }

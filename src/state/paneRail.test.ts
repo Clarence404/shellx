@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { usePaneRail, loadCollapsed, saveCollapsed } from "./paneRail";
+import { usePaneRail, loadCollapsed, saveCollapsed, takeFirstFoldHint, toggleRail } from "./paneRail";
+import { useToasts } from "./toasts";
 
 beforeEach(() => {
   localStorage.clear();
   usePaneRail.setState({ collapsed: false });
+  useToasts.setState({ toasts: [] });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -38,5 +40,38 @@ describe("pane activity rail", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
     expect(loadCollapsed()).toBe(false);
     expect(() => saveCollapsed(true)).not.toThrow();
+  });
+});
+
+describe("folding away to nothing", () => {
+  it("says where the way back is, the first time only", () => {
+    toggleRail();
+    expect(usePaneRail.getState().collapsed).toBe(true);
+    expect(useToasts.getState().toasts).toHaveLength(1);
+
+    toggleRail();            // unfold
+    toggleRail();            // fold again
+    // Once is enough: after that the menu and Ctrl+1..4 are how this
+    // person works, and a toast every time is nagging.
+    expect(useToasts.getState().toasts).toHaveLength(1);
+  });
+
+  it("says nothing when the rail comes back", () => {
+    usePaneRail.setState({ collapsed: true });
+    toggleRail();
+    expect(usePaneRail.getState().collapsed).toBe(false);
+    expect(useToasts.getState().toasts).toHaveLength(0);
+  });
+
+  it("the hint is a one-shot that marks itself seen", () => {
+    expect(takeFirstFoldHint()).toBe(true);
+    expect(takeFirstFoldHint()).toBe(false);
+  });
+
+  it("with no storage it hints every time rather than never", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
+    // Better a repeated hint than a pane someone cannot switch.
+    expect(takeFirstFoldHint()).toBe(true);
+    expect(takeFirstFoldHint()).toBe(true);
   });
 });
