@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { PaneLayout } from "./PaneLayout";
 import { useSessions } from "../state/sessions";
 import { usePaneDrag } from "../state/paneDrag";
+import { usePaneRail } from "../state/paneRail";
 import * as tree from "../state/paneTree";
 import type { ConnectionInfo } from "../types/connection";
 
@@ -24,34 +25,91 @@ describe("PaneLayout", () => {
       activeActivity: {},
     });
     usePaneDrag.getState().end();
+    localStorage.clear();
+    usePaneRail.setState({ collapsed: false });
   });
   afterEach(cleanup);
 
-  it("floats the switcher over a terminal pane instead of giving it a row", () => {
+  it("gives a lone pane a rail, and no header row to go with it", () => {
     render(<PaneLayout />);
     expect(document.querySelectorAll("[data-pane-id]")).toHaveLength(1);
-    // No header and no toolbar row — the switcher hovers over the body,
-    // costing no vertical space.
+    // One pane has nothing to be told apart from and nowhere to pop to,
+    // so it gets no header — the rail alone.
     expect(screen.queryByTitle("Remove from layout")).toBeNull();
-    expect(screen.getByLabelText("Files")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Files"));
     expect(useSessions.getState().activeActivity["a"]).toBe("files");
   });
 
-  it("hands the switcher over to the view once the pane leaves the terminal", () => {
+  it("keeps the rail in the same place whatever the pane is showing", () => {
     useSessions.setState({ activeActivity: { a: "files" } });
     render(<PaneLayout />);
-    // The file browser docks it in its own header row instead, so the pane
-    // must not draw a second one floating on top.
-    expect(screen.queryByLabelText("Files")).toBeNull();
-    expect(screen.queryByLabelText("Terminal")).toBeNull();
+    // The whole point of the rail: leaving the terminal must not move it,
+    // so the way back is where it always was.
+    expect(screen.getByLabelText("Terminal")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Terminal"));
+    expect(useSessions.getState().activeActivity["a"]).toBe("terminal");
   });
 
-  it("keeps the pane header free of the switcher, even split", () => {
+  it("the rail sits beside the body, so nothing is drawn underneath it", () => {
+    render(<PaneLayout />);
+    const pane = document.querySelector('[data-pane-id="a"]')!;
+    const rail = pane.querySelector("[data-pane-activities]") as HTMLElement;
+    // Siblings in one flex row — an absolutely positioned rail would
+    // cover the right edge of a file listing or a chart.
+    expect(rail.previousElementSibling).toBe(pane.querySelector('[data-surface="a"]')!.parentElement);
+    expect(rail.style.position).not.toBe("absolute");
+  });
+
+  it("folding the rail leaves nothing behind, not even a handle", () => {
+    render(<PaneLayout />);
+    fireEvent.click(screen.getByLabelText("Hide the activity rail"));
+    expect(screen.queryByLabelText("Files")).toBeNull();
+    expect(document.querySelector("[data-pane-activities]")).toBeNull();
+  });
+
+  it("folding the rail away folds it in every pane at once", () => {
     useSessions.setState({ layout: tree.splitPane(tree.leaf("a"), "a", "right", "b") });
     render(<PaneLayout />);
-    // Both panes show terminals, so both switchers float over their body —
-    // the header carries identity, drag and pop only.
+    expect(screen.getAllByLabelText("Hide the activity rail")).toHaveLength(2);
+    fireEvent.click(screen.getAllByLabelText("Hide the activity rail")[0]);
+    // Chrome that is present on one pane and absent on its neighbour is
+    // worse than either state.
+    expect(document.querySelectorAll("[data-pane-activities]")).toHaveLength(0);
+  });
+
+  it("right-clicking a pane offers the activities, folded or not", () => {
+    useSessions.setState({ activeActivity: { a: "monitor" } });
+    render(<PaneLayout />);
+    // Monitor has no context menu of its own, so the pane's own is the
+    // one that answers — and it must switch, not merely offer to unfold.
+    fireEvent.contextMenu(document.querySelector('[data-pane-id="a"]')!);
+    fireEvent.click(screen.getByText("Files (Ctrl+2)"));
+    expect(useSessions.getState().activeActivity["a"]).toBe("files");
+  });
+
+  it("the pane menu brings a folded rail back", () => {
+    usePaneRail.setState({ collapsed: true });
+    render(<PaneLayout />);
+    fireEvent.contextMenu(document.querySelector('[data-pane-id="a"]')!);
+    fireEvent.click(screen.getByText(/Show the activity rail/));
+    expect(usePaneRail.getState().collapsed).toBe(false);
+    expect(screen.getByLabelText("Files")).toBeInTheDocument();
+  });
+
+  it("a view with its own menu keeps it — the pane does not open a second", () => {
+    render(<PaneLayout />);
+    const pane = document.querySelector('[data-pane-id="a"]')!;
+    // What the terminal and the file listing do: handle it themselves,
+    // which marks the event before it reaches the pane.
+    const inner = pane.querySelector('[data-surface="a"]')!;
+    inner.addEventListener("contextmenu", (e) => e.preventDefault());
+    fireEvent.contextMenu(inner);
+    expect(screen.queryByText(/Switch to/)).toBeNull();
+  });
+
+  it("the header row still carries identity, drag and pop only", () => {
+    useSessions.setState({ layout: tree.splitPane(tree.leaf("a"), "a", "right", "b") });
+    render(<PaneLayout />);
     const header = screen.getByText("db01").parentElement!;
     expect(header.querySelectorAll('[aria-label="Files"]')).toHaveLength(0);
     expect(header.querySelector("[data-pane-pop]")).not.toBeNull();

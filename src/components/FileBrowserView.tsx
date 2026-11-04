@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Upload, FolderPlus } from "lucide-react";
 import { PaneToolbarButton } from "./PaneToolbarButton";
+import { activityMenuItems } from "./paneChrome";
+import { useT } from "../i18n";
 import { HostContextMenu } from "./HostContextMenu";
 import { buildFolderMenuItems, type FolderMenuHandlers } from "./FileRow";
 import { open as openDialog, save as saveDialog, confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useFilesStore } from "../state/files";
-import { ActivitySwitcherSlot } from "./paneChrome";
 import { sftpMkdir, sftpRename, sftpRemoveFile, sftpRemoveDir, sftpRealpath } from "../ipc/sftp";
 import { sftpUpload, sftpDownload, sftpUploadDir, sftpDownloadDir, newGesture } from "../ipc/transfers";
 import { localIsDir } from "../ipc/local";
@@ -29,10 +30,15 @@ function basename(path: string): string {
 const EMPTY_LISTING = { cwd: "/", entries: [], loading: true, error: null } as const;
 
 export function FileBrowserView({ connectionId }: Props) {
+  const t = useT();
+  // The rows cover the whole pane, so the same block has to hang off
+  // both them and the background — a right-click that lands on a file
+  // must still offer the way out to the monitor or the terminal.
+  const activityItems = activityMenuItems(connectionId, t);
   const listing = useFilesStore((s) => s.perConnection[connectionId]);
-  // Never bail out before the header renders: it carries the activity
-  // switcher, and a session whose first listing hadn't arrived used to be
-  // a dead end with no way back to Terminal. An empty stand-in keeps the
+  // Never bail out before the header renders: a session whose first
+  // listing hadn't arrived used to be a dead end with no way back to
+  // Terminal. An empty stand-in keeps the
   // body's reads safe until the real listing lands.
   const state = listing ?? EMPTY_LISTING;
   const loadDir = useFilesStore((s) => s.loadDir);
@@ -249,7 +255,6 @@ export function FileBrowserView({ connectionId }: Props) {
             {(size) => <Upload size={size} />}
           </PaneToolbarButton>
         </div>
-        <ActivitySwitcherSlot sessionId={connectionId} />
       </div>
       <div role="list" style={{ flex: 1, minHeight: 0, overflow: "auto" }}
         onContextMenu={(e) => {
@@ -291,6 +296,7 @@ export function FileBrowserView({ connectionId }: Props) {
             onRename={(newName) => handleRename(entry.name, newName)}
             onDelete={() => handleDelete(entry.name, entry.kind === "directory")}
             onDownload={() => handleDownload(entry.name, entry.kind === "directory")}
+            extraItems={activityItems}
             folderActions={folderActions}
           />
         ))}
@@ -323,7 +329,7 @@ export function FileBrowserView({ connectionId }: Props) {
       {blankMenu && (
         <HostContextMenu
           x={blankMenu.x} y={blankMenu.y}
-          items={buildFolderMenuItems(folderActions)}
+          items={[...buildFolderMenuItems(folderActions, t), ...activityItems]}
           onClose={() => setBlankMenu(null)}
         />
       )}

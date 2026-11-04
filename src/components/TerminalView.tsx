@@ -5,6 +5,7 @@ import { SearchAddon } from "@xterm/addon-search";
 import { ChevronUp, ChevronDown, X, Copy, ClipboardPaste, TextSelect, RefreshCw, Unplug, CaseSensitive, WholeWord, Regex } from "lucide-react";
 import { HostContextMenu } from "./HostContextMenu";
 import { needsPasteConfirm } from "../terminal/pasteGuard";
+import { activityMenuItems } from "./paneChrome";
 import {
   readText as clipboardReadText,
   writeText as clipboardWriteText,
@@ -630,6 +631,7 @@ export function TerminalView({ sessionId, serialIo, onReconnect }: {
               icon: <TextSelect size={12} />,
               onClick: () => termRef.current?.selectAll(),
             },
+            ...activityMenuItems(sessionId, t),
           ]}
         />
       )}

@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { X, Monitor, Folder, Network, Activity } from "lucide-react";
+import { X } from "lucide-react";
 import { useSessions } from "../state/sessions";
 import { usePaneDrag, isDragging } from "../state/paneDrag";
 import type { DragTarget } from "../state/paneDrag";
 import * as tree from "../state/paneTree";
 import type { DropZone, PaneNode } from "../state/paneTree";
 import { placeSurfaces, surfaceHost } from "./SessionSurfaces";
-import { ActivitySwitcher, PaneBadge } from "./paneChrome";
-import { useHostsStore } from "../state/hosts";
-import { activitiesFor, clampActivity } from "../state/activities";
-import type { ActivityKind } from "../types/connection";
+import { PaneActivityRail, PaneBadge, activityMenuItems } from "./paneChrome";
+import { HostContextMenu } from "./HostContextMenu";
 import { useT } from "../i18n";
 
 /** Outer band of the whole area: a drop here spans everything. */
@@ -347,22 +345,26 @@ function Pane({
   split: boolean;
   registerSlot: (sessionId: string, el: HTMLElement | null) => void;
 }) {
+  const t = useT();
   const session = useSessions((s) => s.sessions.find((x) => x.id === sessionId));
-  const wanted = useSessions((s) => s.activeActivity[sessionId]);
-  const hosts = useHostsStore((s) => s.hosts);
-  const mode = hosts.find((h) => h.id === (session?.host_id ?? ""))?.connection_mode
-    ?? "terminal_only";
-  const activity = clampActivity(wanted, activitiesFor(session, mode));
   const label = session?.label ?? sessionId;
   const closed = session?.state === "closed";
-  const [hover, setHover] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
   return (
     <div
       data-pane-id={sessionId}
       onPointerDown={() => useSessions.getState().setActive(sessionId)}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onContextMenu={(e) => {
+        // Last resort for the views that have no menu of their own
+        // (tunnels, monitor). Anything that does — the terminal, a file
+        // listing, a process row — has already called preventDefault and
+        // put the same block in its own menu.
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        useSessions.getState().setActive(sessionId);
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
       style={{
         flex: 1, display: "flex", flexDirection: "column",
         minWidth: 0, minHeight: 0, position: "relative",
@@ -379,42 +381,40 @@ function Pane({
           position={position}
         />
       )}
-      {/* The session's real body is a detached host div that PaneLayout
-          appends here — see SessionSurfaces. */}
-      <div
-        ref={(el) => registerSlot(sessionId, el)}
-        style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}
-      />
-      {/* Files, tunnels and monitor dock the switcher in their own header
-          row (see ActivitySwitcherSlot). A terminal has no such row, so
-          here it floats over the top-right corner — same buttons, same
-          gaps, same corner, faint until the pointer is in the pane. */}
-      {activity === "terminal" && (
+      {/* Body and rail share the row, so the rail takes width from the
+          content instead of covering it — a file listing or a monitor
+          chart must not run underneath it. */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex", minWidth: 0 }}>
+        {/* The session's real body is a detached host div that PaneLayout
+            appends here — see SessionSurfaces. */}
         <div
-          style={{
-            position: "absolute", top: split ? 27 : 3, right: 4, zIndex: 4,
-            opacity: hover ? 1 : 0.42,
-            transition: "opacity 120ms ease",
-          }}
-        >
-          <ActivitySwitcher sessionId={sessionId} />
-        </div>
+          ref={(el) => registerSlot(sessionId, el)}
+          style={{ flex: 1, minWidth: 0, position: "relative", overflow: "hidden" }}
+        />
+        <PaneActivityRail sessionId={sessionId} />
+      </div>
+      {menu && (
+        <HostContextMenu
+          x={menu.x} y={menu.y}
+          // The block opens with a separator, which has nothing to
+          // separate when it is the whole menu.
+          items={activityMenuItems(sessionId, t).slice(1)}
+          onClose={() => setMenu(null)}
+        />
       )}
     </div>
   );
 }
 
-const ACTIVITY_ICON: Record<ActivityKind, React.ReactNode> = {
-  terminal: <Monitor size={11} />,
-  files: <Folder size={11} />,
-  tunnel: <Network size={11} />,
-  monitor: <Activity size={11} />,
-};
-
+/** Identity, drag handle and pop-out for one pane. Only ever shown in a
+ *  split: a lone pane has nothing to be told apart from, and the tab
+ *  strip already names it. The activity rail lives down the pane's right
+ *  edge, not here. */
 function PaneHeader({
   sessionId, label, closed, focused, position,
 }: {
-  sessionId: string; label: string; closed: boolean; focused: boolean; position: number;
+  sessionId: string; label: string; closed: boolean; focused: boolean;
+  position: number;
 }) {
   const t = useT();
   return (

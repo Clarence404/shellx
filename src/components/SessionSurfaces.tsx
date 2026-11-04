@@ -1,5 +1,9 @@
 import { createPortal } from "react-dom";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { HostContextMenu } from "./HostContextMenu";
+import { activityMenuItems } from "./paneChrome";
+import { useSessions } from "../state/sessions";
+import { useT } from "../i18n";
 
 /**
  * One stable DOM node per session, into which that session's body is
@@ -90,7 +94,50 @@ export function SessionSurfaces({
 }) {
   return (
     <>
-      {sessionIds.map((id) => createPortal(renderBody(id), surfaceHost(id), id))}
+      {sessionIds.map((id) => createPortal(
+        <SurfaceMenu sessionId={id}>{renderBody(id)}</SurfaceMenu>,
+        surfaceHost(id),
+        id,
+      ))}
     </>
+  );
+}
+
+/**
+ * The activity menu for the views that have none of their own — tunnels,
+ * monitor, the connecting panel.
+ *
+ * It has to live here rather than on the pane, because a portal's events
+ * travel up the REACT tree, not the DOM one: a right-click inside a
+ * session body reaches SessionSurfaces and never the pane that happens
+ * to hold the host div. A `display: contents` wrapper adds a React
+ * parent without adding a box, so nothing about the body's layout — and
+ * so nothing about xterm's fit — changes.
+ */
+function SurfaceMenu({ sessionId, children }: { sessionId: string; children: ReactNode }) {
+  const t = useT();
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <div
+      style={{ display: "contents" }}
+      onContextMenu={(e) => {
+        // A view with its own menu has already claimed the click.
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        useSessions.getState().setActive(sessionId);
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
+      {children}
+      {menu && (
+        <HostContextMenu
+          x={menu.x} y={menu.y}
+          // The block opens with a separator, which has nothing to
+          // separate when it is the whole menu.
+          items={activityMenuItems(sessionId, t).slice(1)}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </div>
   );
 }

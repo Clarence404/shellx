@@ -57,8 +57,8 @@ export function NetworkTab({ snapshots, intervalSecs }: {
           timestamps={stamps}
           format={(v) => fmtRate(v)}
           series={[
-            { values: series(snapshots, (s) => netRate(s).rx), color: "var(--success)", label: t("Download") },
-            { values: series(snapshots, (s) => netRate(s).tx), color: "var(--accent)", label: t("Upload") },
+            { values: series(snapshots, (s) => netRate(s).rx), color: "var(--success)", label: t("Downlink") },
+            { values: series(snapshots, (s) => netRate(s).tx), color: "var(--accent)", label: t("Uplink") },
           ]}
         />
       </div>

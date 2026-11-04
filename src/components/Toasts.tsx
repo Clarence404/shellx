@@ -18,7 +18,7 @@ function ToneIcon({ tone }: { tone: Toast["tone"] }) {
 
 function ToastCard({ toast }: { toast: Toast }) {
   const t = useT();
-  const { key, title, body, tone, mono, ttl } = toast;
+  const { key, title, body, tone, mono, ttl, action } = toast;
 
   // Each toast owns its own timer, so a second one arriving doesn't
   // restart the countdown on the first.
@@ -61,6 +61,18 @@ function ToastCard({ toast }: { toast: Toast }) {
           // since the point is to see exactly what went to the clipboard.
           wordBreak: mono ? "break-all" : "normal",
         }}>{body}</div>
+      )}
+      {action && (
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+          <button
+            onClick={() => { action.onClick(); useToasts.getState().dismiss(key); }}
+            style={{
+              background: "var(--accent-fade)", color: "var(--accent)", border: "none",
+              borderRadius: 6, padding: "4px 11px", fontSize: 11, fontWeight: 600,
+              cursor: "pointer", fontFamily: "inherit",
+            }}
+          >{action.label}</button>
+        </div>
       )}
     </div>
   );

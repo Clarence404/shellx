@@ -7,7 +7,6 @@ import {
   addTunnel, deleteTunnel, reorderTunnels,
 } from "../ipc/tunnels";
 import type { TunnelRule, TunnelStatus } from "../types/tunnel";
-import { ActivitySwitcherSlot } from "./paneChrome";
 import { useT } from "../i18n";
 
 const EMPTY_STATUSES: TunnelStatus[] = [];
@@ -420,7 +419,6 @@ export function TunnelsPanel({ sessionId, hostId, connectionMode: _connectionMod
           {!addOpen && (
             <button onClick={() => setAddOpen(true)} style={{ fontSize: 11, color: "var(--accent)", background: "none", border: "none", cursor: "pointer" }}>+ {t("Add")}</button>
           )}
-          <ActivitySwitcherSlot sessionId={sessionId} />
         </span>
       </div>
 

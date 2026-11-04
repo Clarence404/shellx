@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { RefreshCw, FolderPlus, Plus, PlugZap, Unplug } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRailFiles } from "../state/railFiles";
@@ -33,6 +34,7 @@ function joinPath(cwd: string, name: string): string {
 }
 
 export function RemotePane({ onNewConnection, onConnectSavedHost }: Props) {
+  const t = useT();
   const rightHost = useRailFiles((s) => s.rightHost);
   const rightSavedHostId = useRailFiles((s) => s.rightSavedHostId);
   const rightPath = useRailFiles((s) => s.rightPath);
@@ -531,7 +533,7 @@ export function RemotePane({ onNewConnection, onConnectSavedHost }: Props) {
       {blankMenu && (
         <HostContextMenu
           x={blankMenu.x} y={blankMenu.y}
-          items={buildFolderMenuItems(folderActions)}
+          items={buildFolderMenuItems(folderActions, t)}
           onClose={() => setBlankMenu(null)}
         />
       )}

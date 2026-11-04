@@ -22,6 +22,12 @@ export interface Toast {
   mono?: boolean;
   /** Milliseconds on screen. */
   ttl: number;
+  /** One button in the card. Reserved for a toast that is asking
+   *  something rather than reporting it — a hint that stops coming back
+   *  only once it has actually been read. Pressing it dismisses the
+   *  toast; letting the toast close any other way must not count as an
+   *  answer. */
+  action?: { label: string; onClick: () => void };
 }
 
 export interface ToastInput {
@@ -30,6 +36,7 @@ export interface ToastInput {
   tone?: ToastTone;
   mono?: boolean;
   ttl?: number;
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastState {
@@ -49,8 +56,8 @@ let seq = 0;
  */
 export const useToasts = create<ToastState>((set) => ({
   toasts: [],
-  show({ title, body, tone = "info", mono, ttl = TOAST_MS }) {
-    const toast: Toast = { key: `t${seq++}`, title, body, tone, mono, ttl };
+  show({ title, body, tone = "info", mono, ttl = TOAST_MS, action }) {
+    const toast: Toast = { key: `t${seq++}`, title, body, tone, mono, ttl, action };
     set((s) => ({ toasts: [...s.toasts, toast].slice(-MAX_TOASTS) }));
   },
   dismiss(key) {

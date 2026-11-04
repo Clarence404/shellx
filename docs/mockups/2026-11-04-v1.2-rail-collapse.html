@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>活动栏收起 — 右键唤回</title>
+<style>
+  :root{
+    --bg:#F7F8FA; --panel-1:#FFFFFF; --panel-2:#F5F7FB;
+    --accent:#4C7CFF; --accent-fade:rgba(76,124,255,.12);
+    --text-1:#0F172A; --text-2:#475569; --text-3:#94A3B8; --text-4:#CBD5E1;
+    --border:#E7EAF0; --border-2:#EEF2F8; --border-hi:#DDE2EA;
+    --success:#22C55E;
+    --font-ui:-apple-system,"Segoe UI","PingFang SC",sans-serif;
+    --font-mono:"JetBrains Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 28px 60px;background:var(--bg);font-family:var(--font-ui);color:var(--text-1);font-size:13px}
+  h1{font-size:19px;margin:0 0 4px;font-weight:600}
+  .lede{color:var(--text-2);margin:0 0 16px;max-width:900px;line-height:1.65}
+  .lede b{color:var(--text-1)}
+  .try{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 16px}
+  .chip{display:inline-flex;align-items:center;gap:7px;background:var(--panel-1);border:1px solid var(--border-hi);
+        border-radius:999px;padding:6px 13px;font-size:12px;color:var(--text-2)}
+  .chip b{color:var(--text-1);font-weight:600}
+  kbd{font-family:var(--font-mono);font-size:10.5px;border:1px solid var(--border-hi);border-bottom-width:2px;
+      border-radius:4px;padding:1px 5px;background:var(--panel-2);color:var(--text-1)}
+
+  .win{width:1000px;max-width:100%;height:520px;background:var(--bg);border:1px solid var(--border-hi);
+       border-radius:10px;overflow:hidden;display:flex;flex-direction:column;position:relative;
+       box-shadow:0 6px 26px rgba(15,23,42,.10)}
+  .tbar{height:36px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel-1);
+        border-bottom:1px solid var(--border)}
+  .tab{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 10px;border-radius:6px;
+       font-size:12px;color:var(--text-2);cursor:default}
+  .tab.on{background:var(--border);color:var(--text-1);font-weight:500}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--success);flex:none}
+  .wbtn{width:22px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-3)}
+  .body{flex:1;min-height:0;display:flex}
+  .rail{width:52px;flex:none;background:var(--panel-1);border-right:1px solid var(--border);
+        display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 0}
+  .rail .r{width:40px;padding:6px 0 4px;border-radius:7px;display:flex;flex-direction:column;align-items:center;gap:3px;
+           font-size:9.5px;color:var(--text-2);line-height:1}
+  .rail .r.on{background:var(--accent-fade);color:var(--accent);font-weight:700}
+  .main{flex:1;min-width:0;padding:8px;display:flex}
+  .pane{flex:1;min-width:0;display:flex;background:var(--panel-1);border:1px solid var(--border-hi);
+        border-radius:8px;overflow:hidden}
+  .content{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+  .term{flex:1;min-height:0;padding:10px 13px;font-family:var(--font-mono);font-size:11px;line-height:1.72;
+        color:var(--text-1);white-space:pre;overflow:hidden}
+  .dm{color:var(--text-3)} .ok{color:var(--success)} .ac{color:var(--accent)}
+  .vhdr{height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);
+        font-size:11.5px;color:var(--text-2)}
+  .frow{display:flex;align-items:center;gap:9px;padding:5px 12px;font-size:11.5px}
+  .frow .sz{margin-left:auto;font-family:var(--font-mono);font-size:10.5px;color:var(--text-3)}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:10px}
+  .kpi{background:var(--panel-2);border-radius:9px;padding:8px 10px}
+  .kpi .k{font-size:9px;letter-spacing:.3px;text-transform:uppercase;color:var(--text-3);font-weight:700}
+  .kpi .v{font-size:19px;font-weight:700;font-family:var(--font-mono)}
+  .tcard{margin:9px 10px;border:1px solid var(--border-hi);border-radius:9px;padding:9px 11px}
+  .tcard .nm{font-size:12px;font-weight:600}
+  .tcard .fw{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2);margin-top:4px}
+
+  /* the pane's own activity rail */
+  .vrail{width:48px;flex:none;background:var(--panel-2);border-left:1px solid var(--border);
+         display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0 4px}
+  .vrail i{width:40px;padding:6px 0 5px;border-radius:7px;display:flex;flex-direction:column;align-items:center;gap:3px;
+           font-size:9.5px;font-style:normal;color:var(--text-2);line-height:1.1;cursor:pointer}
+  .vrail i.on{background:var(--accent-fade);color:var(--accent);font-weight:700}
+  .vrail i:hover:not(.on){background:var(--border-2)}
+  .vrail .fold{margin-top:auto;width:40px;height:20px;border-radius:6px;display:flex;align-items:center;
+               justify-content:center;color:var(--text-3);cursor:pointer}
+  .vrail .fold:hover{background:var(--border)}
+
+  /* context menu */
+  .menu{position:absolute;z-index:50;min-width:188px;background:var(--panel-1);border:1px solid var(--border-hi);
+        border-radius:9px;box-shadow:0 12px 34px rgba(15,23,42,.18);padding:5px;font-size:12px}
+  .menu .mi{display:flex;align-items:center;gap:9px;padding:6px 9px;border-radius:6px;color:var(--text-1);cursor:pointer}
+  .menu .mi:hover{background:var(--accent-fade);color:var(--accent)}
+  .menu .mi .kb{margin-left:auto;font-family:var(--font-mono);font-size:10px;color:var(--text-3)}
+  .menu .mi.on{color:var(--accent);font-weight:600}
+  .menu .sep{height:1px;background:var(--border);margin:4px 6px}
+  .menu .sec{font-size:9.5px;letter-spacing:.4px;text-transform:uppercase;color:var(--text-3);font-weight:700;padding:5px 9px 3px}
+
+  /* toast */
+  .toast{position:absolute;right:14px;bottom:14px;z-index:60;background:var(--panel-1);border:1px solid var(--border-hi);
+         border-radius:9px;box-shadow:0 10px 28px rgba(15,23,42,.16);padding:10px 13px;font-size:12px;
+         display:flex;align-items:center;gap:9px;max-width:340px;color:var(--text-1)}
+  .toast .x{margin-left:4px;color:var(--text-3);cursor:pointer}
+  .note{margin-top:22px;color:var(--text-2);line-height:1.7;max-width:900px}
+  .note b{color:var(--text-1)}
+  .note code{font-family:var(--font-mono);font-size:11.5px;background:var(--panel-2);border-radius:4px;padding:1px 5px}
+</style>
+</head>
+<body>
+
+<h1>活动栏收起到 0，右键唤回</h1>
+<p class="lede">
+  收起后竖排<b>完全消失，不留细条</b>。回来的路有三条：窗格右键、标签页右键、快捷键——而且右键菜单里<b>直接能切活动</b>，
+  所以收起之后不是死路一条，是换了一种用法。下面这个窗口是能真点的。
+</p>
+
+<div class="try">
+  <span class="chip">① 点竖排底部的 <b>›</b> 收起</span>
+  <span class="chip">② 在终端里 <b>右键</b></span>
+  <span class="chip">③ 在<b>标签页</b>上右键</span>
+  <span class="chip">④ 按 <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>4</kbd> 切，<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> 收起/展开</span>
+</div>
+
+<div class="win" id="win">
+  <div class="tbar">
+    <span class="tab on" id="tab1"><span class="dot"></span>Ubuntu-10.0.0.12</span>
+    <span class="tab"><span class="dot" style="background:var(--text-4)"></span>Rocky-10.0.0.31</span>
+    <span class="tab" style="color:var(--text-3)">+</span>
+    <span style="margin-left:auto;display:flex;gap:4px">
+      <span class="wbtn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span><span class="wbtn">&minus;</span><span class="wbtn">□</span><span class="wbtn">✕</span>
+    </span>
+  </div>
+  <div class="body">
+    <div class="rail">
+      <div class="r on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/></svg>主机</div>
+      <div class="r"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>文件</div>
+      <div class="r"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8"/></svg>隧道</div>
+      <div style="flex:1"></div>
+      <div class="r"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>设置</div>
+    </div>
+    <div class="main">
+      <div class="pane">
+        <div class="content" id="content"></div>
+        <div id="railSlot"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="note">
+  <b>为什么右键菜单里要直接列四个活动，而不只是"显示活动栏"。</b>
+  只给一条"把它叫回来"的话，收起就纯粹是个负担：每次想换视图都得先叫回竖排、再点、再收起。
+  列出来之后，收起是一种<b>可用的工作方式</b>——常年待在终端的人把宽度拿回去，偶尔切一次走右键或快捷键。
+  <br><br>
+  <b>首次收起会弹一次提示</b>（点 <code>›</code> 看效果），只弹一次，之后记在 localStorage 里不再打扰。没有这一下，第一个点收起的人会愣在那儿。
+  <br><br>
+  <b>注入点</b>：终端、文件列表空白处、FTP、串口已经各自有右键菜单，追加一组即可；隧道和监控现在没有，补一个背景右键。
+  标签页右键菜单也加同一组——那条路不管窗格里显示什么都在。
+</p>
+
+<script>
+const VIEWS=[
+  {id:'terminal',label:'终端',icon:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>'},
+  {id:'files',   label:'文件',icon:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>'},
+  {id:'tunnel',  label:'隧道',icon:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8"/></svg>'},
+  {id:'monitor', label:'监控',icon:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>'},
+];
+let view='terminal', hidden=false, toastSeen=false;
+
+function content(){
+  if(view==='terminal') return '<div class="term"><span class="dm">Welcome to Ubuntu 24.04.2 LTS (GNU/Linux 6.8.0-147-generic x86_64)</span>\n\n <span class="dm">System load:</span>  0.13       <span class="dm">Processes:</span>     379\n <span class="dm">Usage of /:</span>   83.5% of 95.90GB  <span class="dm">Users logged in:</span> 1\n <span class="dm">Memory usage:</span> 24%        <span class="dm">IPv4 address:</span>   10.0.0.12\n\n<span class="ok">root@ubuntu</span>:<span class="ac">~</span># </div>';
+  if(view==='files') return '<div class="vhdr"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>/opt/app<span style="margin-left:auto"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 5v14M5 12h14"/></svg>新建文件夹  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 9l5-5 5 5M12 4v12"/></svg>上传</span></div>'+
+    [['logs','','<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>'],['conf','','<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>'],['api.jar','48.2 MB','<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v6h6"/></svg>'],['start.sh','1.1 KB','<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v6h6"/></svg>'],['app.properties','3.4 KB','<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v6h6"/></svg>']]
+      .map(r=>'<div class="frow">'+r[2]+r[0]+'<span class="sz">'+r[1]+'</span></div>').join('');
+  if(view==='tunnel') return '<div class="vhdr">端口转发<span style="margin-left:auto"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 5v14M5 12h14"/></svg>新建转发</span></div>'+
+    '<div class="tcard"><div class="nm">测试环境转发</div><div class="fw">-L 127.0.0.1:5433 → 10.0.0.77:5432</div></div>'+
+    '<div class="tcard"><div class="nm">生产环境转发</div><div class="fw">-L 127.0.0.1:8088 → 10.0.0.90:8080</div></div>';
+  return '<div class="vhdr">概览  CPU  内存  网络  磁盘  进程<span style="margin-left:auto;color:var(--text-3)">5 分钟</span></div>'+
+    '<div class="kpis">'+[['CPU','7.4%'],['内存','24%'],['网络','1.2 MB/s'],['磁盘 I/O','83.5%']]
+      .map(k=>'<div class="kpi"><div class="k">'+k[0]+'</div><div class="v">'+k[1]+'</div></div>').join('')+'</div>';
+}
+
+function rail(){
+  if(hidden) return '';
+  return '<div class="vrail">'+VIEWS.map(v=>
+    '<i class="'+(v.id===view?'on':'')+'" data-go="'+v.id+'">'+v.icon+v.label+'</i>').join('')+
+    '<span class="fold" data-fold title="收起活动栏"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="m9 18 6-6-6-6"/></svg></span></div>';
+}
+
+function render(){
+  document.getElementById('content').innerHTML=content();
+  document.getElementById('railSlot').innerHTML=rail();
+}
+
+// ── the shared block every context menu gets ───────────────
+function activityItems(){
+  return '<div class="sec">切换到</div>'+
+    VIEWS.map((v,i)=>'<div class="mi '+(v.id===view?'on':'')+'" data-go="'+v.id+'">'+v.icon+v.label+
+      '<span class="kb">Ctrl+'+(i+1)+'</span></div>').join('')+
+    '<div class="sep"></div>'+
+    '<div class="mi" data-fold>'+(hidden?'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="m15 18-6-6 6-6"/></svg>显示活动栏':'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="m9 18 6-6-6-6"/></svg>收起活动栏')+
+    '<span class="kb">Ctrl+Shift+A</span></div>';
+}
+const TERM_ITEMS='<div class="mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>复制<span class="kb">Ctrl+Shift+C</span></div>'+
+  '<div class="mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>粘贴<span class="kb">Ctrl+Shift+V</span></div>'+
+  '<div class="mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M5 3a2 2 0 0 0-2 2M19 3a2 2 0 0 1 2 2M21 19a2 2 0 0 1-2 2M5 21a2 2 0 0 1-2-2M9 3h1M9 21h1M14 3h1M14 21h1M3 9v1M21 9v1M3 14v1M21 14v1"/></svg>全选</div><div class="sep"></div>';
+const TAB_ITEMS='<div class="mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg>重命名</div><div class="mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>复制连接</div>'+
+  '<div class="mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M18 6 6 18M6 6l12 12"/></svg>关闭标签</div><div class="sep"></div>';
+
+function openMenu(x,y,head){
+  closeMenu();
+  const win=document.getElementById('win').getBoundingClientRect();
+  const m=document.createElement('div');
+  m.className='menu'; m.id='ctx';
+  m.innerHTML=head+activityItems();
+  m.style.left=Math.min(x-win.left, win.width-200)+'px';
+  m.style.top=Math.min(y-win.top, win.height-230)+'px';
+  document.getElementById('win').appendChild(m);
+}
+const closeMenu=()=>document.getElementById('ctx')?.remove();
+
+function fold(){
+  hidden=!hidden; render(); closeMenu();
+  if(hidden && !toastSeen){ toastSeen=true; showToast(); }
+}
+function showToast(){
+  const t=document.createElement('div');
+  t.className='toast'; t.id='toast';
+  t.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>活动栏已收起 — 右键窗格或按 <kbd>Ctrl</kbd>+<kbd>1</kbd>~<kbd>4</kbd> 切换</span><span class="x" data-toastx>✕</span>';
+  document.getElementById('win').appendChild(t);
+  setTimeout(()=>document.getElementById('toast')?.remove(), 6000);
+}
+
+document.addEventListener('contextmenu', e=>{
+  const pane=e.target.closest('.pane'), tab=e.target.closest('.tab');
+  if(!pane && !tab) return;
+  e.preventDefault();
+  openMenu(e.clientX, e.clientY, tab ? TAB_ITEMS : (view==='terminal' ? TERM_ITEMS : ''));
+});
+document.addEventListener('click', e=>{
+  if(e.target.closest('[data-toastx]')){ document.getElementById('toast')?.remove(); return; }
+  const go=e.target.closest('[data-go]');
+  if(go){ view=go.dataset.go; render(); closeMenu(); return; }
+  if(e.target.closest('[data-fold]')){ fold(); return; }
+  closeMenu();
+});
+document.addEventListener('keydown', e=>{
+  if(e.ctrlKey && e.shiftKey && e.key.toLowerCase()==='a'){ e.preventDefault(); fold(); return; }
+  if(e.ctrlKey && !e.shiftKey && '1234'.includes(e.key)){
+    e.preventDefault(); view=VIEWS[+e.key-1].id; render(); closeMenu();
+  }
+});
+render();
+</script>
+</body>
+</html>
