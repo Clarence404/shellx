@@ -2,6 +2,7 @@ import type { MonitorSnapshot, DiskMount, DeviceIo } from "../../types/monitor";
 import { MetricChart } from "./MetricChart";
 import { fmtRate, healthOf, healthColor, series } from "./format";
 import { useT } from "../../i18n";
+import { PressureBar } from "./PressureBar";
 
 const sectStyle: React.CSSProperties = {
   fontSize: 10, letterSpacing: 0.4, textTransform: "uppercase",
@@ -82,6 +83,23 @@ export function DiskTab({
           </div>
         ))}
       </div>
+
+      {latest.pressure && (
+        <>
+          <div style={sectStyle}>{t("I/O pressure")}</div>
+          <div style={{ ...cardStyle, marginBottom: 12, padding: "14px 16px" }}>
+            <PressureBar
+              label={t("Stalled on I/O")}
+              some={latest.pressure.io.someAvg10}
+              some60={latest.pressure.io.someAvg60}
+              full={latest.pressure.io.fullAvg10}
+            />
+            <div style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2, lineHeight: 1.5 }}>
+              {t("Time tasks spent blocked on storage. This is the reading that says a slow disk is actually holding the host up.")}
+            </div>
+          </div>
+        </>
+      )}
 
       {latest.deviceIo.length > 0 && (
         <>

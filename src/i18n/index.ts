@@ -437,6 +437,15 @@ const zh: Record<string, string> = {
   // Monitor depth, phase 2 (v1.1)
   "Stalled": "阻塞",
   "Window": "窗口",
+  "Load and contention": "负载与争用",
+  "CPU contention": "CPU 争用",
+  "Share of the last 10s in which a task was waiting for a core. Load counts the queue; this counts the time lost to it.": "最近 10 秒内有任务在等 CPU 的时间占比。负载数的是排队长度，这个数的是为此损失的时间。",
+  "Memory pressure": "内存压力",
+  "Stalled on memory": "因内存阻塞",
+  "Time lost to reclaiming or waiting for memory. Above zero means the kernel is working to free pages, whatever the usage percentage says.": "因回收或等待内存而损失的时间。只要大于零，就说明内核在忙着腾页面，不管占用率显示多少。",
+  "I/O pressure": "IO 压力",
+  "Stalled on I/O": "因 IO 阻塞",
+  "Time tasks spent blocked on storage. This is the reading that says a slow disk is actually holding the host up.": "任务因存储而阻塞的时间。磁盘慢是否真的拖住了这台机器，看的就是这个数。",
   // Monitor detail pages (v1.1)
   "Overview": "概览",
   "Where the time went": "时间去哪了",

@@ -3,6 +3,7 @@ import type { MonitorSnapshot } from "../../types/monitor";
 import { MetricChart } from "./MetricChart";
 import { fmtKb, series } from "./format";
 import { useT } from "../../i18n";
+import { PressureBar } from "./PressureBar";
 
 const card: React.CSSProperties = {
   background: "var(--panel-1)", border: "1px solid var(--border)",
@@ -82,6 +83,23 @@ export function MemoryTab({ snapshots, intervalSecs }: {
           </tbody>
         </table>
       </div>
+
+      {latest.pressure && (
+        <>
+          <div style={sect}>{t("Memory pressure")}</div>
+          <div style={{ ...card, marginBottom: 12 }}>
+            <PressureBar
+              label={t("Stalled on memory")}
+              some={latest.pressure.memory.someAvg10}
+              some60={latest.pressure.memory.someAvg60}
+              full={latest.pressure.memory.fullAvg10}
+            />
+            <div style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2, lineHeight: 1.5 }}>
+              {t("Time lost to reclaiming or waiting for memory. Above zero means the kernel is working to free pages, whatever the usage percentage says.")}
+            </div>
+          </div>
+        </>
+      )}
 
       <div style={sect}>Swap</div>
       <div style={card}>

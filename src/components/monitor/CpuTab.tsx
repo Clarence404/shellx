@@ -2,6 +2,7 @@ import { Cpu } from "lucide-react";
 import type { MonitorSnapshot } from "../../types/monitor";
 import { MetricChart } from "./MetricChart";
 import { CoreHeatmap } from "./CoreHeatmap";
+import { PressureBar } from "./PressureBar";
 import { series } from "./format";
 import { useT } from "../../i18n";
 
@@ -100,25 +101,7 @@ export function CpuTab({ snapshots, intervalSecs }: {
         </div>
 
         <div>
-          <div style={sect}>{t("Pressure")}</div>
-          <div style={card}>
-            {p ? (
-              <>
-                <PressureBar label="CPU" some={p.cpu.someAvg10} some60={p.cpu.someAvg60} />
-                <PressureBar label={t("Memory")} some={p.memory.someAvg10} some60={p.memory.someAvg60} full={p.memory.fullAvg10} />
-                <PressureBar label="IO" some={p.io.someAvg10} some60={p.io.someAvg60} full={p.io.fullAvg10} />
-                <div style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 9, lineHeight: 1.5 }}>
-                  {t("The share of the last 10 seconds in which at least one task was blocked waiting for this resource. \"all\" is the share where nothing could run at all.")}
-                </div>
-              </>
-            ) : (
-              <Empty text={t("This kernel does not report pressure stall information (needs 4.20+).")} />
-            )}
-          </div>
-        </div>
-
-        <div>
-          <div style={sect}>{t("Load average")}</div>
+          <div style={sect}>{t("Load and contention")}</div>
           <div style={card}>
             {latest.load ? (
               <>
@@ -147,37 +130,16 @@ export function CpuTab({ snapshots, intervalSecs }: {
                 )}
               </>
             ) : <Empty text={t("No load average reported.")} />}
+            {p && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                <PressureBar label={t("CPU contention")} some={p.cpu.someAvg10} some60={p.cpu.someAvg60} />
+                <div style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2, lineHeight: 1.5 }}>
+                  {t("Share of the last 10s in which a task was waiting for a core. Load counts the queue; this counts the time lost to it.")}
+                </div>
+              </div>
+            )}
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-/** One resource's stall share. `some` is any task blocked; `full` is
- *  every runnable task blocked at once, which is the harsher reading. */
-function PressureBar({ label, some, some60, full }: {
-  label: string; some: number; some60: number; full?: number;
-}) {
-  const t = useT();
-  const colour = some >= 20 ? "var(--error)" : some >= 5 ? "var(--warn)" : "var(--accent)";
-  return (
-    <div style={{ marginBottom: 10 }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 11 }}>
-        <span style={{ fontWeight: 600 }}>{label}</span>
-        <b style={{ color: colour, fontVariantNumeric: "tabular-nums", fontSize: 13 }}>
-          {some.toFixed(1)}%
-        </b>
-        <span style={{ marginLeft: "auto", color: "var(--text-3)", fontSize: 10 }}>
-          60s {some60.toFixed(1)}%
-          {full != null && full > 0 && <> · {t("all")} {full.toFixed(1)}%</>}
-        </span>
-      </div>
-      <div style={{
-        height: 6, borderRadius: 3, background: "var(--panel-2)",
-        overflow: "hidden", marginTop: 4,
-      }}>
-        <div style={{ width: `${Math.min(100, some)}%`, height: "100%", background: colour }} />
       </div>
     </div>
   );
