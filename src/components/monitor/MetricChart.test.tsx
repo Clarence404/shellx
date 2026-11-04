@@ -81,3 +81,45 @@ describe("time-aware charts", () => {
     expect(firstTwoXs().every((x) => Number.isFinite(x))).toBe(true);
   });
 });
+
+describe("ladder scaling", () => {
+  const LADDER = [2, 5, 10, 25, 50, 100];
+  const at = (v: number) => ({ values: [v, v], color: "#111", label: "a" });
+
+  /** Height of the first point as a fraction of the chart, 1 = top. */
+  function heightFrac(): number {
+    const d = document.querySelector("path[stroke]")?.getAttribute("d") ?? "";
+    const y = Number(/^M[\d.]+,([\d.]+)/.exec(d)?.[1] ?? NaN);
+    return (100 - y) / 100;
+  }
+
+  it("a quiet host still shows a readable trace instead of a flat bottom line", () => {
+    render(<MetricChart {...common} max={100} ladder={LADDER} series={[at(0.9)]} />);
+    // On a 0-100 axis this would sit at 1% of the height.
+    expect(heightFrac()).toBeGreaterThan(0.3);
+  });
+
+  it("climbs a rung rather than hugging the data", () => {
+    render(<MetricChart {...common} max={100} ladder={LADDER} series={[at(7)]} />);
+    // 7 does not fit 5 with headroom, so the ceiling is 10 → ~70%.
+    expect(heightFrac()).toBeGreaterThan(0.6);
+    expect(heightFrac()).toBeLessThan(0.8);
+  });
+
+  it("stops at the given max once the host is genuinely busy", () => {
+    render(<MetricChart {...common} max={100} ladder={LADDER} series={[at(99)]} />);
+    expect(heightFrac()).toBeGreaterThan(0.9);
+    expect(heightFrac()).toBeLessThanOrEqual(1);
+  });
+
+  it("prints the ceiling, so a small value on a small scale is not mistaken for a big one", () => {
+    render(<MetricChart {...common} max={100} ladder={LADDER}
+      format={(v) => `${v}%`} series={[at(0.9)]} />);
+    expect(document.body.textContent).toContain("2%");
+  });
+
+  it("says nothing about the scale when there is no ladder", () => {
+    render(<MetricChart {...common} max={100} format={(v) => `${v}%`} series={[at(0.9)]} />);
+    expect(document.body.textContent).not.toContain("100%");
+  });
+});

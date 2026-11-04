@@ -21,8 +21,14 @@ interface Props {
   /** How each series value renders in the tooltip. */
   format: (v: number) => string;
   height?: number;
-  /** Fixed scale ceiling (e.g. 100 for CPU%); auto if omitted. */
+  /** Fixed scale ceiling; auto if omitted. */
   max?: number;
+  /** Scale to the data, but only up the rungs of a fixed ladder and never
+   *  past `max`. A percentage chart pinned at 0-100 is empty on a host
+   *  doing 1%, and a freely auto-scaling one is unreadable because the
+   *  axis moves under you — a ladder keeps the shape visible while the
+   *  scale stays put until something really changes. */
+  ladder?: number[];
   /** Draw the series as bands stacked on each other rather than
    *  independent lines — for a breakdown whose parts add up to a whole,
    *  like CPU time split by where it went. The tooltip still reads each
@@ -37,7 +43,7 @@ const VW = 600; // internal viewBox width; scales to container via width:100%
  * a tooltip reading the value(s) at that time and how long ago it was.
  * The SVG scales with its card; the stroke stays crisp via non-scaling.
  */
-export function MetricChart({ series, intervalSecs, timestamps, format, height = 74, max, stacked }: Props) {
+export function MetricChart({ series, intervalSecs, timestamps, format, height = 74, max, ladder, stacked }: Props) {
   const t = useT();
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -49,7 +55,11 @@ export function MetricChart({ series, intervalSecs, timestamps, format, height =
     ? series.map((_, si) => Array.from({ length: n }, (_, i) =>
         series.slice(0, si + 1).reduce((sum, s) => sum + (s.values[i] ?? 0), 0)))
     : null;
-  const ceil = max ?? Math.max(1, ...(stackTops ?? series.map((s) => s.values)).flat());
+  const peak = Math.max(0, ...(stackTops ?? series.map((s) => s.values)).flat());
+  const ceil = ladder
+    // A little headroom so the peak is not drawn on the frame.
+    ? (ladder.find((step) => peak <= step * 0.9) ?? max ?? ladder[ladder.length - 1])
+    : max ?? Math.max(1, peak);
 
   // With timestamps, x follows elapsed time so a gap in sampling shows
   // as a gap; without them the points are evenly spaced as before.
@@ -91,6 +101,16 @@ export function MetricChart({ series, intervalSecs, timestamps, format, height =
       onMouseMove={onMove}
       onMouseLeave={() => setHoverIdx(null)}
     >
+      {/* With a moving ceiling the reader cannot judge height without
+          being told what the top of the chart means — 0.9% drawn against
+          a 2% scale would otherwise read as "busy". */}
+      {ladder && (
+        <span style={{
+          position: "absolute", top: 2, right: 4, zIndex: 1,
+          fontSize: 9, color: "var(--text-3)", fontFamily: "var(--font-mono)",
+          pointerEvents: "none",
+        }}>{format(ceil)}</span>
+      )}
       <svg
         viewBox={`0 0 ${VW} ${height}`}
         preserveAspectRatio="none"

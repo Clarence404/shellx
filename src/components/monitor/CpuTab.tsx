@@ -63,6 +63,7 @@ export function CpuTab({ snapshots, intervalSecs }: {
           intervalSecs={intervalSecs}
           timestamps={stamps}
           max={100}
+          ladder={[2, 5, 10, 25, 50, 100]}
           stacked
           format={(v) => `${v.toFixed(1)} %`}
           series={CPU_BANDS.map((b) => ({
