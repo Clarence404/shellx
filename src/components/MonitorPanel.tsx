@@ -302,7 +302,7 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
           below it — everything under the load band moves as one. */}
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {waiting && <MonitorWaiting unsupported={unsupported} intervalSecs={intervalSecs} />}
-        {!waiting && <KpiRow snapshots={snapshots} onJump={setSubTab} />}
+        {!waiting && subTab === "performance" && <KpiRow snapshots={snapshots} onJump={setSubTab} />}
         {!waiting && subTab === "performance" && <PerformanceTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "cpu" && <CpuTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "memory" && <MemoryTab snapshots={snapshots} intervalSecs={intervalSecs} />}
