@@ -61,6 +61,98 @@ function NetErrors({ interfaces }: { interfaces: MonitorSnapshot["network"] }) {
   );
 }
 
+/** Pressure stall information: the share of the last 10 seconds in which
+ *  at least one task was blocked waiting for each resource. It answers
+ *  "is anything actually being held up" directly, where CPU% and free
+ *  memory can only be read as hints. Hidden on kernels without PSI. */
+function PressureRow({ pressure }: { pressure: MonitorSnapshot["pressure"] }) {
+  const t = useT();
+  if (!pressure) return null;
+  const items = [
+    { label: "CPU", v: pressure.cpu.someAvg10 },
+    { label: t("Memory"), v: pressure.memory.someAvg10 },
+    { label: "IO", v: pressure.io.someAvg10 },
+  ];
+  return (
+    <div style={{
+      display: "flex", gap: 10, marginTop: 9, paddingTop: 8,
+      borderTop: "1px solid var(--border)",
+    }}>
+      <span style={{ fontSize: 10, color: "var(--text-3)", alignSelf: "center" }}
+        title={t("Share of the last 10s with tasks stalled waiting on this")}>
+        {t("Stalled")}
+      </span>
+      {items.map((it) => (
+        <span key={it.label} style={{ fontSize: 10.5, color: "var(--text-2)" }}>
+          {it.label}{" "}
+          <b style={{
+            fontVariantNumeric: "tabular-nums",
+            color: it.v >= 20 ? "var(--error)" : it.v >= 5 ? "var(--warn)" : "var(--text-1)",
+          }}>{it.v.toFixed(1)}%</b>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Socket counts by state. A CLOSE_WAIT pile is a connection leak in the
+ *  application — invisible in any throughput graph. */
+function TcpStates({ tcp }: { tcp: MonitorSnapshot["tcp"] }) {
+  const t = useT();
+  const total = tcp.established + tcp.timeWait + tcp.closeWait + tcp.listen + tcp.synRecv + tcp.other;
+  if (total === 0) return null;
+  const items: Array<[string, number, string | null]> = [
+    ["ESTAB", tcp.established, null],
+    ["TIME_WAIT", tcp.timeWait, null],
+    // Sockets the peer closed that the app never did.
+    ["CLOSE_WAIT", tcp.closeWait, tcp.closeWait >= 100 ? "var(--error)" : tcp.closeWait > 0 ? "var(--warn)" : null],
+    ["LISTEN", tcp.listen, null],
+  ];
+  return (
+    <div style={{
+      marginTop: 9, paddingTop: 8, borderTop: "1px solid var(--border)",
+      display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 10.5, color: "var(--text-2)",
+    }}>
+      {items.map(([label, n, colour]) => (
+        <span key={label}>
+          {label} <b style={{ color: colour ?? "var(--text-1)", fontVariantNumeric: "tabular-nums" }}>{n}</b>
+        </span>
+      ))}
+      {tcp.retransPct > 0 && (
+        <span title={t("Retransmitted segments as a share of those sent")}>
+          {t("retrans")}{" "}
+          <b style={{ color: tcp.retransPct >= 2 ? "var(--error)" : "var(--warn)" }}>
+            {tcp.retransPct.toFixed(2)}%
+          </b>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Swap occupancy says little; swap *movement* says the box is thrashing.
+ *  Shown only while pages are actually moving, so a host that merely has
+ *  swap in use stays quiet. */
+function SwapRates({ paging }: { paging: MonitorSnapshot["paging"] }) {
+  const t = useT();
+  const { swapInPerSec: si, swapOutPerSec: so, majorFaultsPerSec: mf } = paging;
+  if (si < 1 && so < 1 && mf < 1) return null;
+  const pages = (n: number) => `${Math.round(n)} ${t("pg/s")}`;
+  return (
+    <div style={{
+      marginTop: 7, display: "flex", gap: 12, fontSize: 10.5, color: "var(--text-2)",
+    }}>
+      <span>{t("in")} <b style={{ color: si >= 100 ? "var(--warn)" : "var(--text-1)" }}>{pages(si)}</b></span>
+      <span>{t("out")} <b style={{ color: so >= 100 ? "var(--error)" : "var(--text-1)" }}>{pages(so)}</b></span>
+      {mf >= 1 && (
+        <span title={t("Page faults that had to read from disk")}>
+          {t("major faults")} <b style={{ color: "var(--text-1)" }}>{Math.round(mf)}/s</b>
+        </span>
+      )}
+    </div>
+  );
+}
+
 const headStyle: React.CSSProperties = {
   display: "flex", alignItems: "center", gap: 7, marginBottom: 10,
 };
@@ -158,6 +250,7 @@ export function PerformanceTab({
           ))}
         </div>
         {latest.cpu && latest.cpu.corePct.length > 0 && <CoreHeatmap cores={latest.cpu.corePct} />}
+        <PressureRow pressure={latest.pressure} />
       </div>
 
       {/* Memory */}
@@ -192,6 +285,7 @@ export function PerformanceTab({
         <div style={{ height: 10, borderRadius: 5, overflow: "hidden", background: "var(--panel-2)" }}>
           <div style={{ width: `${swapPct}%`, height: "100%", background: "var(--warn)" }} />
         </div>
+        <SwapRates paging={latest.paging} />
       </div>
 
       {/* Network */}
@@ -216,6 +310,7 @@ export function PerformanceTab({
           b={{ k: t("Upload"), v: fmtRate(net.tx), c: "var(--accent)", tot: `${t("total")} ↑${fmtBytesTotal(latest.sinceBoot.netTxTotal)}` }}
         />
         <NetErrors interfaces={latest.network} />
+        <TcpStates tcp={latest.tcp} />
       </div>
 
       {/* Disk I/O */}

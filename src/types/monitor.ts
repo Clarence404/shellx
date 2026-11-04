@@ -37,6 +37,12 @@ export interface ProcessRow {
   cpuPct: number;
   memPct: number;
   name: string;
+  /** ps STAT's first letter. D = stuck in uninterruptible I/O. */
+  state: string;
+  rssKb: number;
+  elapsedSecs: number;
+  /** Full command line — the only way to tell two `java` rows apart. */
+  cmdline: string;
 }
 
 export interface DiskMount {
@@ -45,6 +51,9 @@ export interface DiskMount {
   usedMb: number;
   availMb: number;
   usePct: number;
+  /** Inode use. Runs out independently of bytes; null when the
+   *  filesystem has no inode concept. */
+  inodePct: number | null;
 }
 
 export interface DiskIo {
@@ -111,6 +120,37 @@ export interface SinceBoot {
   cpuAvgPct: number;
 }
 
+/** Share of a window in which tasks were stalled on a resource.
+ *  `fullAvg10` counts the time *every* runnable task was stalled. */
+export interface PressureOne {
+  someAvg10: number;
+  someAvg60: number;
+  fullAvg10: number;
+}
+
+export interface Pressure {
+  cpu: PressureOne;
+  memory: PressureOne;
+  io: PressureOne;
+}
+
+/** Paging rates: swap being occupied is normal, swap being moved is not. */
+export interface Paging {
+  swapInPerSec: number;
+  swapOutPerSec: number;
+  majorFaultsPerSec: number;
+}
+
+export interface TcpInfo {
+  established: number;
+  timeWait: number;
+  closeWait: number;
+  listen: number;
+  synRecv: number;
+  other: number;
+  retransPct: number;
+}
+
 export interface MonitorSnapshot {
   connectionId: string;
   ts: number;
@@ -126,6 +166,10 @@ export interface MonitorSnapshot {
   containers: ContainerRow[];
   containersLoaded: boolean;
   failedUnits: FailedUnit[];
+  /** Null on kernels without PSI (pre-4.20). */
+  pressure: Pressure | null;
+  paging: Paging;
+  tcp: TcpInfo;
   load: LoadAvg | null;
   sinceBoot: SinceBoot;
 }

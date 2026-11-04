@@ -39,6 +39,18 @@ function FsRow({ d }: { d: DiskMount }) {
       <div style={{ minWidth: 170, textAlign: "right", fontSize: 11, color: "var(--text-2)" }}>
         <b style={{ color: "var(--text-1)", fontFamily: "var(--font-mono)" }}>{gb(d.usedMb)}</b> / {gb(d.sizeMb)}
         · {t("free")} {gb(d.availMb)}
+        {/* Inodes run out on their own schedule: a filesystem full of
+            small files refuses writes while this row still shows space
+            to spare, so it is only worth the pixels once it gets high. */}
+        {d.inodePct != null && d.inodePct >= 75 && (
+          <span
+            title={t("Inode use — writes fail at 100% even with bytes free")}
+            style={{
+              marginLeft: 8, fontWeight: 700,
+              color: d.inodePct >= 90 ? "var(--error)" : "var(--warn)",
+            }}
+          >inode {d.inodePct}%</span>
+        )}
       </div>
     </div>
   );

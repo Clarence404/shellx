@@ -24,7 +24,7 @@ function snap(over: {
     network: [],
     processes: [],
     disks: (over.disks ?? [["/", 10]]).map(([target, usePct]) => ({
-      target, sizeMb: 100, usedMb: usePct, availMb: 100 - usePct, usePct,
+      target, sizeMb: 100, usedMb: usePct, availMb: 100 - usePct, usePct, inodePct: null,
     })),
     diskIo: { readBytesPerSec: 0, writeBytesPerSec: 0 },
     deviceIo: [],
@@ -36,6 +36,8 @@ function snap(over: {
     failedUnits: (over.failed ?? []).map((unit): FailedUnit => ({
       unit, result: "exit-code", exitStatus: "1", since: "", description: "",
     })),
+    pressure: null, paging: { swapInPerSec: 0, swapOutPerSec: 0, majorFaultsPerSec: 0 },
+    tcp: { established: 0, timeWait: 0, closeWait: 0, listen: 0, synRecv: 0, other: 0, retransPct: 0 },
     load: over.load === null ? null : { one: over.load ?? 0.1, five: 0, fifteen: 0 },
     sinceBoot: { netRxTotal: 0, netTxTotal: 0, diskReadTotal: 0, diskWriteTotal: 0, cpuAvgPct: 0 },
   };
