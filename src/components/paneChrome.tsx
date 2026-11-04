@@ -1,21 +1,22 @@
 import { Monitor, Folder, Network, Activity } from "lucide-react";
 import { useSessions } from "../state/sessions";
 import { useHostsStore } from "../state/hosts";
+import { useSettingsStore } from "../state/settings";
 import { activitiesFor, clampActivity } from "../state/activities";
 import type { ActivityKind } from "../types/connection";
-import { PaneToolbarButton } from "./PaneToolbarButton";
 import { useT } from "../i18n";
 
 /**
  * Terminal / Files / Tunnels / Monitor for one session, in exactly one
- * place per pane.
+ * place per pane: the pane's own header row (see PaneHeader in
+ * PaneLayout), at the right end, in all four activities.
  *
- * Views that own a header row (files, tunnels, monitor) dock it at the
- * right end of that row via `ActivitySwitcherSlot`, so it sits in the same
- * line as their own buttons and shares their metrics — the buttons ARE
- * `PaneToolbarButton`, which is why the spacing can't drift. A terminal has
- * no header row, so there it floats over the top-right corner instead;
- * same buttons, same gaps, same corner.
+ * Until v1.2 it was icon-only and it moved — docked at the right end of
+ * the files / tunnels / monitor header rows, but floating over the
+ * terminal's top-right corner at 42% opacity, which is the view people
+ * actually sit in. Three unlabelled icons that fade out and change place
+ * are three icons nobody remembers; hence one labelled segmented control
+ * that never moves.
  */
 
 const ICON: Record<ActivityKind, (size: number) => React.ReactNode> = {
@@ -30,52 +31,68 @@ export function ActivitySwitcher({ sessionId }: { sessionId: string }) {
   const session = useSessions((s) => s.sessions.find((x) => x.id === sessionId));
   const wanted = useSessions((s) => s.activeActivity[sessionId]);
   const hosts = useHostsStore((s) => s.hosts);
+  const systemFontSize = useSettingsStore((s) => s.systemFontSize);
   const mode = hosts.find((h) => h.id === (session?.host_id ?? ""))?.connection_mode
     ?? "terminal_only";
   const options = activitiesFor(session, mode);
   const current = clampActivity(wanted, options);
+  // Same floor as PaneToolbarButton: legible at the slider's minimum.
+  const iconSize = Math.max(13, systemFontSize);
 
   // One activity is no choice — a local shell gets no control at all.
   if (options.length < 2) return null;
 
   return (
-    <span data-pane-activities style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+    <span
+      data-pane-activities
+      style={{
+        display: "inline-flex", alignItems: "center", gap: 1, flex: "none",
+        padding: 2, borderRadius: 7,
+        background: "var(--panel-1)", border: "1px solid var(--border-hi)",
+      }}
+    >
       {options.map((o) => (
-        <PaneToolbarButton
+        <ActivityButton
           key={o.id}
-          title={t(o.label)}
+          label={t(o.label)}
+          icon={ICON[o.id](iconSize)}
           active={o.id === current}
-          onClick={(e) => {
-            e.stopPropagation();
+          onClick={() => {
             useSessions.getState().setActive(sessionId);
             useSessions.getState().setActivity(sessionId, o.id);
           }}
-        >{(size) => ICON[o.id](size)}</PaneToolbarButton>
+        />
       ))}
     </span>
   );
 }
 
-/**
- * Docked placement: a hairline, then the switcher. Views put this at the
- * end of their header row. The divider separates "act on what this view
- * shows" from "choose what this pane shows"; it disappears with the
- * switcher when there's nothing to choose.
- */
-export function ActivitySwitcherSlot({ sessionId }: { sessionId: string }) {
-  const session = useSessions((s) => s.sessions.find((x) => x.id === sessionId));
-  const hosts = useHostsStore((s) => s.hosts);
-  const mode = hosts.find((h) => h.id === (session?.host_id ?? ""))?.connection_mode
-    ?? "terminal_only";
-  if (activitiesFor(session, mode).length < 2) return null;
+function ActivityButton({ label, icon, active, onClick }: {
+  label: string;
+  icon: React.ReactNode;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 2, marginLeft: "auto" }}>
-      <span style={{
-        width: 1, height: 14, background: "var(--border-hi)",
-        margin: "0 4px", flexShrink: 0,
-      }} />
-      <ActivitySwitcher sessionId={sessionId} />
-    </span>
+    <button
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      style={{
+        display: "inline-flex", alignItems: "center", gap: 5,
+        padding: "4px 9px", borderRadius: 5, border: "none",
+        cursor: "pointer", whiteSpace: "nowrap", lineHeight: 1,
+        fontSize: "calc(var(--font-ui-size) - 1px)",
+        fontWeight: active ? 600 : 400,
+        background: active ? "var(--accent-fade)" : "transparent",
+        color: active ? "var(--accent)" : "var(--text-2)",
+      }}
+      onMouseEnter={(e) => { if (!active) (e.currentTarget as HTMLElement).style.background = "var(--border-2)"; }}
+      onMouseLeave={(e) => { if (!active) (e.currentTarget as HTMLElement).style.background = "transparent"; }}
+    >
+      {icon}{label}
+    </button>
   );
 }
 

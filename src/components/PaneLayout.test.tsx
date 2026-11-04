@@ -27,34 +27,39 @@ describe("PaneLayout", () => {
   });
   afterEach(cleanup);
 
-  it("floats the switcher over a terminal pane instead of giving it a row", () => {
+  it("gives even a lone pane its header row, with the switcher in it", () => {
     render(<PaneLayout />);
     expect(document.querySelectorAll("[data-pane-id]")).toHaveLength(1);
-    // No header and no toolbar row — the switcher hovers over the body,
-    // costing no vertical space.
+    // One pane has nothing to be told apart from and nowhere to pop to,
+    // so no badge and no pop button — but it still says which host it is
+    // and still offers the switcher.
     expect(screen.queryByTitle("Remove from layout")).toBeNull();
-    expect(screen.getByLabelText("Files")).toBeInTheDocument();
+    expect(screen.getByText("ubuntu")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Files"));
     expect(useSessions.getState().activeActivity["a"]).toBe("files");
   });
 
-  it("hands the switcher over to the view once the pane leaves the terminal", () => {
+  it("keeps the switcher in the same row whatever the pane is showing", () => {
     useSessions.setState({ activeActivity: { a: "files" } });
     render(<PaneLayout />);
-    // The file browser docks it in its own header row instead, so the pane
-    // must not draw a second one floating on top.
-    expect(screen.queryByLabelText("Files")).toBeNull();
-    expect(screen.queryByLabelText("Terminal")).toBeNull();
+    // The whole point of moving it into the pane header: leaving the
+    // terminal must not move it, so the way back is where it always was.
+    expect(screen.getByLabelText("Terminal")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Terminal"));
+    expect(useSessions.getState().activeActivity["a"]).toBe("terminal");
   });
 
-  it("keeps the pane header free of the switcher, even split", () => {
+  it("the header row carries identity on the left and the switcher on the right", () => {
     useSessions.setState({ layout: tree.splitPane(tree.leaf("a"), "a", "right", "b") });
     render(<PaneLayout />);
-    // Both panes show terminals, so both switchers float over their body —
-    // the header carries identity, drag and pop only.
     const header = screen.getByText("db01").parentElement!;
-    expect(header.querySelectorAll('[aria-label="Files"]')).toHaveLength(0);
+    expect(header.querySelectorAll('[aria-label="Files"]')).toHaveLength(1);
     expect(header.querySelector("[data-pane-pop]")).not.toBeNull();
+    // Identity first, choice second — the switcher comes after the label
+    // in document order, which is what puts it at the right end.
+    const order = [...header.querySelectorAll('span, [data-pane-activities]')];
+    expect(order.indexOf(screen.getByText("db01")))
+      .toBeLessThan(order.indexOf(header.querySelector("[data-pane-activities]")!));
   });
 
   it("switches one pane's activity without touching its neighbour", () => {

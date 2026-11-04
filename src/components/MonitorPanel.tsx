@@ -5,7 +5,6 @@ import { onMonitorUnsupported } from "../ipc/monitor";
 import { claimMonitor, releaseMonitor } from "../state/monitorBridge";
 import { useAlerts, alertsFor } from "../state/alerts";
 import { useSessions } from "../state/sessions";
-import { ActivitySwitcher } from "./paneChrome";
 import { KpiRow } from "./monitor/KpiRow";
 import { LoadBand } from "./monitor/LoadBand";
 import { PerformanceTab } from "./monitor/PerformanceTab";
@@ -37,18 +36,17 @@ const WINDOWS = [
 ] as const;
 
 
-function HostStrip({ title, system, memory, tier, switcher }: {
+function HostStrip({ title, system, memory, tier }: {
   /** The connection's saved name (label), shown as the strip's title —
    *  falls back to the reported hostname. */
   title?: string;
   system?: { hostname: string; os: string; kernel: string; arch: string; uptimeSecs: number; cpuModel: string; virt: string };
   memory?: { totalKb: number };
   tier: WidthTier;
-  switcher: React.ReactNode;
 }) {
   const t = useT();
   const [infoOpen, setInfoOpen] = useState(false);
-  // Name, OS chip, switcher and uptime stay; the static specs (and the RAM
+  // Name, OS chip and uptime stay; the static specs (and the RAM
   // total, which the KPI tile already shows live) live behind the ⓘ.
   // Short OS name for the chip: drop the "LTS" suffix, keep the rest.
   const shortOs = system?.os.replace(/\s+LTS$/i, "") || "";
@@ -115,7 +113,6 @@ function HostStrip({ title, system, memory, tier, switcher }: {
             padding: "3px 9px", borderRadius: 999, fontWeight: 500, whiteSpace: "nowrap",
           }}>● {t("up")} {fmtUptime(system.uptimeSecs)}</span>
         )}
-        {switcher}
       </div>
     </div>
   );
@@ -228,7 +225,6 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
         system={latest?.system}
         memory={latest?.memory}
         tier={tier}
-        switcher={<ActivitySwitcher sessionId={connectionId} />}
       />
 
       {!waiting && (

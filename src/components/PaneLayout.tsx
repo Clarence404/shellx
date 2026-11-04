@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { X, Monitor, Folder, Network, Activity } from "lucide-react";
+import { X } from "lucide-react";
 import { useSessions } from "../state/sessions";
 import { usePaneDrag, isDragging } from "../state/paneDrag";
 import type { DragTarget } from "../state/paneDrag";
@@ -7,9 +7,6 @@ import * as tree from "../state/paneTree";
 import type { DropZone, PaneNode } from "../state/paneTree";
 import { placeSurfaces, surfaceHost } from "./SessionSurfaces";
 import { ActivitySwitcher, PaneBadge } from "./paneChrome";
-import { useHostsStore } from "../state/hosts";
-import { activitiesFor, clampActivity } from "../state/activities";
-import type { ActivityKind } from "../types/connection";
 import { useT } from "../i18n";
 
 /** Outer band of the whole area: a drop here spans everything. */
@@ -348,21 +345,13 @@ function Pane({
   registerSlot: (sessionId: string, el: HTMLElement | null) => void;
 }) {
   const session = useSessions((s) => s.sessions.find((x) => x.id === sessionId));
-  const wanted = useSessions((s) => s.activeActivity[sessionId]);
-  const hosts = useHostsStore((s) => s.hosts);
-  const mode = hosts.find((h) => h.id === (session?.host_id ?? ""))?.connection_mode
-    ?? "terminal_only";
-  const activity = clampActivity(wanted, activitiesFor(session, mode));
   const label = session?.label ?? sessionId;
   const closed = session?.state === "closed";
-  const [hover, setHover] = useState(false);
 
   return (
     <div
       data-pane-id={sessionId}
       onPointerDown={() => useSessions.getState().setActive(sessionId)}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
       style={{
         flex: 1, display: "flex", flexDirection: "column",
         minWidth: 0, minHeight: 0, position: "relative",
@@ -370,51 +359,41 @@ function Pane({
         outlineOffset: -1,
       }}
     >
-      {split && (
-        <PaneHeader
-          sessionId={sessionId}
-          label={label}
-          closed={!!closed}
-          focused={focused}
-          position={position}
-        />
-      )}
+      <PaneHeader
+        sessionId={sessionId}
+        label={label}
+        closed={!!closed}
+        focused={focused}
+        position={position}
+        split={split}
+      />
       {/* The session's real body is a detached host div that PaneLayout
           appends here — see SessionSurfaces. */}
       <div
         ref={(el) => registerSlot(sessionId, el)}
         style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}
       />
-      {/* Files, tunnels and monitor dock the switcher in their own header
-          row (see ActivitySwitcherSlot). A terminal has no such row, so
-          here it floats over the top-right corner — same buttons, same
-          gaps, same corner, faint until the pointer is in the pane. */}
-      {activity === "terminal" && (
-        <div
-          style={{
-            position: "absolute", top: split ? 27 : 3, right: 4, zIndex: 4,
-            opacity: hover ? 1 : 0.42,
-            transition: "opacity 120ms ease",
-          }}
-        >
-          <ActivitySwitcher sessionId={sessionId} />
-        </div>
-      )}
     </div>
   );
 }
 
-const ACTIVITY_ICON: Record<ActivityKind, React.ReactNode> = {
-  terminal: <Monitor size={11} />,
-  files: <Folder size={11} />,
-  tunnel: <Network size={11} />,
-  monitor: <Activity size={11} />,
-};
-
+/**
+ * The one row every pane wears, in every activity: who this pane is on
+ * the left, what it shows on the right.
+ *
+ * It used to appear only in a split, because its only job was telling two
+ * identical-looking panes apart. v1.2 gave it the activity switcher as
+ * well, so it earns its 28-ish pixels on a lone pane too — and a terminal
+ * finally says which host it is without a look at the tab strip.
+ */
 function PaneHeader({
-  sessionId, label, closed, focused, position,
+  sessionId, label, closed, focused, position, split,
 }: {
-  sessionId: string; label: string; closed: boolean; focused: boolean; position: number;
+  sessionId: string; label: string; closed: boolean; focused: boolean;
+  position: number;
+  /** Several panes on screen: the badge and the pop-out button are only
+   *  meaningful then, and only then is the row a drag handle. */
+  split: boolean;
 }) {
   const t = useT();
   return (
@@ -422,13 +401,14 @@ function PaneHeader({
       onPointerDown={(e) => {
         // The header is the pane's drag handle. A press that never travels
         // stays a plain focus click (see DRAG_THRESHOLD).
+        if (!split) return;
         const el = e.target as HTMLElement;
         if (el.closest("[data-pane-pop]") || el.closest("[data-pane-activities]")) return;
         usePaneDrag.getState().arm(sessionId, e.clientX, e.clientY);
       }}
       style={{
         flex: "none", display: "flex", alignItems: "center", gap: 6,
-        padding: "3px 8px", cursor: "grab",
+        padding: "3px 6px 3px 8px", cursor: split ? "grab" : "default",
         background: focused ? "var(--panel-2)" : "var(--panel-1)",
         borderBottom: "1px solid var(--border)",
         fontSize: "calc(var(--font-ui-size) - 2px)",
@@ -438,7 +418,7 @@ function PaneHeader({
     >
       {/* Same number the tab wears, so the strip tells you which tab is
           which pane — and both light up on the side you clicked. */}
-      <PaneBadge position={position} focused={focused} />
+      {split && <PaneBadge position={position} focused={focused} />}
       <span style={{
         width: 6, height: 6, borderRadius: "50%", flexShrink: 0,
         background: closed ? "var(--text-3)" : "var(--success)",
@@ -446,18 +426,23 @@ function PaneHeader({
       }} />
       <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
 
-      <span
-        data-pane-pop
-        role="button"
-        aria-label={`${t("Remove from layout")}: ${label}`}
-        title={t("Remove from layout")}
-        onClick={(e) => {
-          e.stopPropagation();
-          useSessions.getState().popPane(sessionId);
-        }}
-        style={{ marginLeft: "auto", display: "flex", cursor: "pointer", opacity: 0.7 }}
-      >
-        <X size={11} />
+      <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 2 }}>
+        <ActivitySwitcher sessionId={sessionId} />
+        {split && (
+          <span
+            data-pane-pop
+            role="button"
+            aria-label={`${t("Remove from layout")}: ${label}`}
+            title={t("Remove from layout")}
+            onClick={(e) => {
+              e.stopPropagation();
+              useSessions.getState().popPane(sessionId);
+            }}
+            style={{ display: "flex", cursor: "pointer", opacity: 0.7, padding: "0 3px" }}
+          >
+            <X size={11} />
+          </span>
+        )}
       </span>
     </div>
   );
