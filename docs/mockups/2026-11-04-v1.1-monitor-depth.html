@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>监控深化 · 交互图 (v1.1)</title>
+<style>
+:root{--bg:#eef0f4;--panel:#fff;--panel2:#f7f8fa;--panel3:#eef0f5;--border:#e3e6ec;--t1:#1f2430;--t2:#5b6272;--t3:#98a0b0;--t4:#c3c8d4;
+--accent:#4c7cff;--fade:rgba(76,124,255,.1);--ok:#2fbf71;--warn:#e8a33d;--err:#e5484d;--purple:#8b5cf6;--teal:#14b8a6;--pink:#ec4899}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--t1);padding:18px}
+.wrap{max-width:1180px;margin:0 auto}
+.app{background:var(--panel);border:1px solid var(--border);border-radius:11px;box-shadow:0 6px 28px rgba(0,0,0,.08);overflow:hidden}
+.hoststrip{display:flex;align-items:center;gap:11px;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--panel2)}
+.hoststrip .ico{width:32px;height:32px;border-radius:8px;background:var(--fade);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:15px}
+.hoststrip b{font-size:14px}.hoststrip .os{font-size:10px;color:var(--t2);background:var(--panel3);border-radius:4px;padding:1px 7px;margin-left:6px}
+.hoststrip .up{margin-left:auto;font-size:11px;color:#1b7a47;background:rgba(47,191,113,.12);border-radius:999px;padding:3px 10px}
+.tabs{display:flex;align-items:center;gap:5px;padding:9px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.tb{padding:5px 11px;border-radius:6px;font:inherit;font-size:12px;border:none;background:none;color:var(--t2);cursor:pointer}
+.tb:hover{background:var(--panel2)}.tb.on{background:var(--accent);color:#fff;font-weight:600}
+.tb.alert{color:var(--err);border:1px solid var(--err);background:rgba(229,72,77,.08);font-weight:600}
+.spacer{flex:1}
+.sel{font-size:11px;border:1px solid var(--border);border-radius:6px;padding:3px 7px;background:var(--panel2);color:var(--t2);font-family:inherit}
+.body{padding:14px 16px 18px;min-height:470px}
+.ph{display:inline-block;font-size:9px;font-weight:700;border-radius:3px;padding:0 4px;margin-left:6px;vertical-align:1px;color:#fff}
+.ph1{background:var(--ok)}.ph2{background:var(--warn)}.ph3{background:var(--purple)}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin-bottom:14px}
+.k{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:9px 11px;cursor:pointer;transition:.12s}
+.k:hover{border-color:var(--accent);background:var(--fade)}
+.k .lab{font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;display:flex;align-items:center;gap:5px}
+.k .big{font-size:21px;font-weight:600;margin-top:1px}
+.k .sub{font-size:10px;color:var(--t3);margin-top:1px}
+.k .bar{height:4px;border-radius:2px;background:var(--panel3);margin-top:6px;overflow:hidden;display:flex}
+.k .bar i{display:block;height:100%}
+.pill{font-size:9px;font-weight:600;border-radius:999px;padding:0 6px}
+.pill.ok{background:rgba(47,191,113,.14);color:#1b7a47}.pill.warn{background:rgba(232,163,61,.16);color:#8a5b12}
+.pill.err{background:rgba(229,72,77,.12);color:var(--err)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.card{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:11px 13px}
+.card h4{margin:0 0 9px;font-size:12px;display:flex;align-items:center;gap:7px}
+.card h4 .r{margin-left:auto;font-weight:400;font-size:11px;color:var(--t3)}
+table{width:100%;border-collapse:collapse;font-size:11.5px}
+th{text-align:left;color:var(--t3);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.4px;padding:4px 6px;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer}
+th:hover{color:var(--t1)}
+td{padding:4px 6px;border-bottom:1px solid var(--panel3);white-space:nowrap}
+td.mono,.mono{font-family:ui-monospace,Consolas,monospace}
+tr:hover td{background:var(--panel3)}
+.hot{color:var(--err);font-weight:600}.warnv{color:#8a5b12;font-weight:600}
+.legend{display:flex;gap:12px;font-size:10.5px;color:var(--t2);margin-top:7px;flex-wrap:wrap}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.cores{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:9px}
+.core{border-radius:4px;background:var(--panel3);height:34px;position:relative;overflow:hidden;font-size:9px;color:var(--t2);text-align:center}
+.core i{position:absolute;bottom:0;left:0;right:0;background:var(--accent);opacity:.75}
+.core span{position:relative;z-index:1;display:block;padding-top:11px}
+.psi{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.psi .p{background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:8px 10px}
+.psi .p .n{font-size:17px;font-weight:600}
+.psi .p .l{font-size:10px;color:var(--t3)}
+.note{margin-top:14px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 17px}
+.note h3{margin:0 0 8px;font-size:13px}
+.note ul{margin:0;padding-left:19px;color:var(--t2)}.note li{margin:5px 0}
+.note b{color:var(--t1)}
+.ctl{display:flex;gap:7px;align-items:center;margin-bottom:13px;flex-wrap:wrap;font-size:12px;color:var(--t2)}
+.ctl button{border:1px solid var(--border);background:#fff;border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer}
+.ctl button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.old{font-size:11px;color:var(--t3);border-left:2px solid var(--t4);padding-left:9px;margin-top:9px}
+svg{display:block;width:100%}
+.btn{border:1px solid var(--border);background:#fff;border-radius:5px;padding:2px 8px;font:inherit;font-size:10.5px;cursor:pointer;color:var(--t2)}
+.btn:hover{border-color:var(--err);color:var(--err)}
+.ipt{border:1px solid var(--border);border-radius:5px;padding:3px 8px;font:inherit;font-size:11px;width:150px;background:var(--panel)}
+</style></head><body><div class="wrap">
+
+<div class="ctl"><b style="color:var(--t1)">分步：</b>
+  <button class="on" onclick="phase(0,this)">全部</button>
+  <button onclick="phase(1,this)">① 零采集开销</button>
+  <button onclick="phase(2,this)">② 少量新增采集</button>
+  <button onclick="phase(3,this)">③ 时间深度</button>
+  <span id="phnote" style="margin-left:4px"></span>
+</div>
+
+<div class="app">
+  <div class="hoststrip">
+    <div class="ico">▤</div>
+    <div><b>Ubuntun-192.168.126.128</b><span class="os">Ubuntu 24.04.2</span></div>
+    <div class="up">● 运行 11h 45m</div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="body" id="body"></div>
+</div>
+
+<div class="note">
+  <h3>这张图想说明的几件事</h3>
+  <ul>
+    <li><b>顶部 KPI 卡片是导航。</b>点 CPU 卡进 CPU 详情，点磁盘卡进磁盘详情。概览保持清爽，深度藏在一层之下，而不是堆成八个顶级页签。</li>
+    <li><b>标 <span class="ph ph1">①</span> 的全是"数据已经在采，只是被丢掉了"</b> —— CPU 四分解、每设备 iostat、网卡 errors/drops、内存 available。SSH 那条命令一个字不用改。</li>
+    <li><b>标 <span class="ph ph2">②</span> 的需要多读几个 /proc 文件</b> —— PSI 压力、换页速率、inode、TCP 状态、进程扩展字段。约 5 个文件，对 2 秒一次的轮询可忽略。</li>
+    <li><b>标 <span class="ph ph3">③</span> 的是时间深度</b> —— 窗口选择器和更长保留。落盘持久化是单独决策，这张图里没画。</li>
+    <li><b>颜色是有含义的</b>：iowait 和 steal 用暖色，因为它们代表"不是你的代码在跑"；await 和 %util 超阈值直接标红。一眼能看出是真忙还是在等。</li>
+  </ul>
+</div>
+</div>
+
+<script>
+var TABS=[["ov","概览",0],["cpu","CPU",0],["mem","内存",0],["disk","磁盘",0],["net","网络",0],["proc","进程",0],["ct","容器",0],["al","告警",0]];
+var cur="ov", curPhase=0;
+var $=function(i){return document.getElementById(i)};
+function b(p){return '<span class="ph ph'+p+'">'+(p===1?'①':p===2?'②':'③')+'</span>'}
+function show(p){return curPhase===0||curPhase===p}
+function dim(p){return show(p)?'':' style="opacity:.22"'}
+
+function sparkline(pts,color,h){
+  h=h||46; var w=100, max=Math.max.apply(null,pts)||1;
+  var d=pts.map(function(v,i){return (i/(pts.length-1)*w).toFixed(1)+','+(h-v/max*h*0.86).toFixed(1)}).join(' ');
+  return '<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" style="height:'+h+'px">'+
+    '<polyline fill="none" stroke="'+color+'" stroke-width="1.4" points="'+d+'"/></svg>';
+}
+function stack(series,colors,h){
+  h=h||104; var n=series[0].length, w=100;
+  var out='<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" style="height:'+h+'px">';
+  var base=new Array(n).fill(0);
+  for(var s=0;s<series.length;s++){
+    var top=series[s].map(function(v,i){return base[i]+v});
+    var up=top.map(function(v,i){return (i/(n-1)*w).toFixed(1)+','+(h-v/100*h).toFixed(1)}).join(' ');
+    var dn=base.map(function(v,i){return v}).reverse().map(function(v,i){
+      var idx=n-1-i; return (idx/(n-1)*w).toFixed(1)+','+(h-v/100*h).toFixed(1)}).join(' ');
+    out+='<polygon fill="'+colors[s]+'" fill-opacity=".85" points="'+up+' '+dn+'"/>';
+    base=top;
+  }
+  return out+'</svg>';
+}
+var R=function(n,a,b2){var o=[],v=(a+b2)/2;for(var i=0;i<n;i++){v+=(Math.random()-.5)*(b2-a)/2.2;v=Math.max(a,Math.min(b2,v));o.push(v)}return o};
+var CPUu=R(40,2,9), CPUs=R(40,1,4), CPUio=R(40,3,26), CPUst=R(40,0,3);
+
+function ov(){
+  return '<div class="kpis">'
+  +kpi('cpu','CPU','1.2','%','8 核 · iowait 18%'+b(1),[['var(--accent)',1.2],['var(--warn)',18]],'warn','iowait 偏高')
+  +kpi('mem','内存','30','%','可用 5.4G / 7.7G'+b(1),[['var(--accent)',30]],'ok','正常')
+  +kpi('disk','磁盘 I/O','135','K/s','sda %util 94'+b(1),[['var(--err)',94]],'err','设备饱和')
+  +kpi('net','网络','13','K/s','丢包 0 · 错误 12'+b(1),[['var(--accent)',8]],'warn','有错误')
+  +kpi('proc','进程','214','','2 个 D 状态'+b(2),[['var(--accent)',24]],'warn','有阻塞')
+  +'</div>'
+  +'<div class="row2">'
+  +'<div class="card"><h4>CPU 构成'+b(1)+'<span class="r">近 80 秒</span></h4>'
+    +stack([CPUu,CPUs,CPUio,CPUst],['#4c7cff','#14b8a6','#e8a33d','#e5484d'])
+    +'<div class="legend"><span><i style="background:#4c7cff"></i>用户 4.1%</span><span><i style="background:#14b8a6"></i>系统 2.3%</span>'
+    +'<span><i style="background:#e8a33d"></i>iowait 18.4%</span><span><i style="background:#e5484d"></i>steal 0.9%</span></div>'
+    +'<div class="old">现在只有一条"忙碌 1.2%"的线——看不出这 1.2% 里 18% 的时间其实在等磁盘。</div></div>'
+  +'<div class="card"><h4>内存'+b(1)+'<span class="r">7.7 GB</span></h4>'
+    +'<div style="font-size:19px;font-weight:600">可用 5.4 GB<span style="font-size:11px;color:var(--t3);font-weight:400"> · 已用 2.3 GB · 缓存 4.1 GB</span></div>'
+    +'<div class="k bar" style="margin-top:9px;height:8px"><i style="background:var(--accent);width:30%"></i><i style="background:var(--teal);opacity:.45;width:53%"></i></div>'
+    +'<div style="margin-top:11px;font-size:11.5px;color:var(--t2)">Swap 1.6 / 4.0 GB　换入 <b class="mono">0 B/s</b>　换出 <b class="mono hot">2.1 MB/s</b>'+b(2)+'</div>'
+    +'<div class="old">现在显示"空闲 1.3G"容易吓人——缓存是可回收的，真正该看的是可用 5.4G。换出速率才说明它是不是真在抖。</div></div>'
+  +'</div>';
+}
+function kpi(id,lab,v,u,sub,bars,tone,tip){
+  var bar='<div class="bar">'+bars.map(function(x){return '<i style="background:'+x[0]+';width:'+x[1]+'%"></i>'}).join('')+'</div>';
+  return '<div class="k" onclick="go(\''+id+'\')"><div class="lab">'+lab+'<span class="pill '+tone+'">'+tip+'</span></div>'
+   +'<div class="big">'+v+'<span style="font-size:11px;color:var(--t3)">'+u+'</span></div><div class="sub">'+sub+'</div>'+bar+'</div>';
+}
+
+function cpuPanel(){
+  var cores=[62,8,91,4,12,77,5,9];
+  return '<div class="card"><h4>CPU 构成'+b(1)+'<span class="r">堆叠 · 近 80 秒</span></h4>'
+   +stack([CPUu,CPUs,CPUio,CPUst],['#4c7cff','#14b8a6','#e8a33d','#e5484d'],130)
+   +'<div class="legend"><span><i style="background:#4c7cff"></i>user 用户态</span><span><i style="background:#14b8a6"></i>system 内核态</span>'
+   +'<span><i style="background:#e8a33d"></i>iowait 等 IO</span><span><i style="background:#e5484d"></i>steal 被宿主机抢占</span></div></div>'
+   +'<div class="row2" style="margin-top:11px">'
+   +'<div class="card"><h4>每核占用'+b(1)+'<span class="r">8 核</span></h4><div class="cores">'
+   +cores.map(function(v,i){return '<div class="core"><i style="height:'+v+'%"></i><span>'+v+'%</span></div>'}).join('')
+   +'</div><div class="old">现在那排 <span class="mono">1 1 1 1 0 0 1 1</span> 是每核负载计数，不是占用率，看不出 C2 已经 91%。</div></div>'
+   +'<div class="card"><h4>压力阻塞 PSI'+b(2)+'<span class="r">/proc/pressure</span></h4>'
+   +'<div class="psi"><div class="p"><div class="l">CPU 等待</div><div class="n">0.4<span style="font-size:10px">%</span></div></div>'
+   +'<div class="p"><div class="l">内存阻塞</div><div class="n">0.0<span style="font-size:10px">%</span></div></div>'
+   +'<div class="p"><div class="l">IO 阻塞</div><div class="n hot">31.7<span style="font-size:10px">%</span></div></div></div>'
+   +'<div class="old">内核直接给出"有多少比例的时间有任务因为等资源而卡住"，比任何间接推断都准。这台机器 31.7% 的时间卡在 IO 上。</div></div>'
+   +'</div>'
+   +'<div class="card" style="margin-top:11px"><h4>负载'+'<span class="r">1 / 5 / 15 分钟 · 8 核</span></h4>'
+   +'<div style="font-size:19px;font-weight:600;color:var(--ok)">0.21　0.10　0.02</div>'
+   +'<div style="font-size:11px;color:var(--t2);margin-top:3px">每核 0.03 —— 远未饱和，印证了"不是算力不够，是在等磁盘"</div></div>';
+}
+
+function memPanel(){
+  return '<div class="row2"><div class="card"><h4>内存分布'+b(1)+'</h4>'
+   +'<table><tr><td>总计</td><td class="mono" style="text-align:right">7.7 GB</td></tr>'
+   +'<tr><td><b>可用 (MemAvailable)</b></td><td class="mono" style="text-align:right"><b>5.4 GB</b></td></tr>'
+   +'<tr><td>已用</td><td class="mono" style="text-align:right">2.3 GB</td></tr>'
+   +'<tr><td>缓存 / 缓冲</td><td class="mono" style="text-align:right">4.1 GB</td></tr>'
+   +'<tr'+dim(2)+'><td>Slab 内核对象'+b(2)+'</td><td class="mono" style="text-align:right">412 MB</td></tr>'
+   +'<tr'+dim(2)+'><td>Dirty 待回写'+b(2)+'</td><td class="mono" style="text-align:right" class="warnv">186 MB</td></tr></table></div>'
+   +'<div class="card"><h4>Swap 活动'+b(2)+'<span class="r">/proc/vmstat</span></h4>'
+   +'<div style="display:flex;gap:18px;margin-bottom:8px"><div><div style="font-size:10px;color:var(--t3)">换入 si</div><div style="font-size:18px;font-weight:600" class="mono">0 B/s</div></div>'
+   +'<div><div style="font-size:10px;color:var(--t3)">换出 so</div><div style="font-size:18px;font-weight:600" class="mono hot">2.1 MB/s</div></div></div>'
+   +sparkline(R(40,0,8),'#e5484d',52)
+   +'<div class="old">用了 40% swap 不一定有事；每秒都在换页才是真有事。现在只显示占用率，看不出这个区别。</div></div></div>';
+}
+
+function diskPanel(){
+  var rows=[["sda",94,212,840,"1.2 K","24 M"],["sdb",12,3,120,"180","4 M"],["nvme0n1",3,0.4,2100,"9 K","12 M"],["dm-0",91,208,830,"1.1 K","23 M"]];
+  return '<div class="card"><h4>每设备 I/O'+b(1)+'<span class="r">iostat 口径</span></h4><table><thead><tr>'
+   +'<th>设备</th><th>%util ▾</th><th>await ms</th><th>IOPS</th><th>读 /s</th><th>写 /s</th></tr></thead><tbody>'
+   +rows.map(function(r){
+      var u=r[1]>=80?'hot':r[1]>=50?'warnv':'', a=r[2]>=100?'hot':r[2]>=20?'warnv':'';
+      return '<tr><td class="mono">'+r[0]+'</td><td class="'+u+'">'+r[1]+'%</td><td class="'+a+'">'+r[2]+'</td>'
+      +'<td class="mono">'+r[3]+'</td><td class="mono">'+r[4]+'</td><td class="mono">'+r[5]+'</td></tr>'}).join('')
+   +'</tbody></table>'
+   +'<div class="old">现在只有一个跨所有设备求和的"135 K/s"。135 K/s 看着毫无压力，但 sda 的 %util 已经 94%、await 212ms —— 这盘实际上废了，总吞吐量完全掩盖了它。</div></div>'
+   +'<div class="card" style="margin-top:11px"><h4>容量与 inode'+'<span class="r">df · df -i'+b(2)+'</span></h4><table><thead><tr>'
+   +'<th>挂载点</th><th>已用</th><th>容量</th><th>inode 已用'+b(2)+'</th></tr></thead><tbody>'
+   +'<tr><td class="mono">/</td><td>52%</td><td class="mono">98 GB</td><td'+dim(2)+'>14%</td></tr>'
+   +'<tr><td class="mono">/var</td><td>61%</td><td class="mono">40 GB</td><td'+dim(2)+' class="hot">97%</td></tr>'
+   +'<tr><td class="mono">/boot</td><td>38%</td><td class="mono">1 GB</td><td'+dim(2)+'>2%</td></tr>'
+   +'</tbody></table><div class="old">/var 空间还剩 39%，但 inode 已经 97% —— 再写就是 "No space left on device"，而 df 会告诉你还有空间。这是最经典的排障陷阱之一。</div></div>';
+}
+
+function netPanel(){
+  return '<div class="card"><h4>每网卡'+b(1)+'</h4><table><thead><tr><th>接口</th><th>下行</th><th>上行</th>'
+   +'<th>rx 错误'+b(1)+'</th><th>rx 丢包'+b(1)+'</th><th>tx 错误'+b(1)+'</th></tr></thead><tbody>'
+   +'<tr><td class="mono">ens33</td><td class="mono">3 K/s</td><td class="mono">9 K/s</td><td>0</td><td>0</td><td>0</td></tr>'
+   +'<tr><td class="mono">br-ca0804d3de60</td><td class="mono">1 K/s</td><td class="mono">2 K/s</td><td class="warnv">12</td><td class="hot">840</td><td>0</td></tr>'
+   +'<tr><td class="mono">br-d47044147a30</td><td class="mono">0</td><td class="mono">0</td><td>0</td><td>0</td><td>0</td></tr>'
+   +'</tbody></table><div class="old">这几列 /proc/net/dev 里本来就有，解析器读过去没要。网桥丢了 840 个包，现在界面上完全看不到。</div></div>'
+   +'<div class="row2" style="margin-top:11px"><div class="card"><h4>TCP 连接状态'+b(2)+'</h4><table>'
+   +'<tr><td>ESTABLISHED</td><td class="mono" style="text-align:right">142</td></tr>'
+   +'<tr><td>TIME_WAIT</td><td class="mono" style="text-align:right">1 204</td></tr>'
+   +'<tr><td>CLOSE_WAIT</td><td class="mono hot" style="text-align:right">317</td></tr>'
+   +'<tr><td>LISTEN</td><td class="mono" style="text-align:right">24</td></tr></table>'
+   +'<div class="old">CLOSE_WAIT 堆到 317 基本等于应用有连接没关——这是只看流量永远发现不了的。</div></div>'
+   +'<div class="card"><h4>重传'+b(2)+'<span class="r">/proc/net/snmp</span></h4>'
+   +'<div style="font-size:19px;font-weight:600" class="mono">0.8<span style="font-size:11px;color:var(--t3)">% 重传率</span></div>'
+   +sparkline(R(40,0,3),'#e8a33d',52)+'</div></div>';
+}
+
+function procPanel(){
+  var rows=[["1842","mysqld","D","18.2","1.4 GB","2h 14m","/usr/sbin/mysqld --daemonize"],
+            ["2910","java","R","12.4","890 MB","11h","java -Xmx1g -jar /opt/app/api.jar"],
+            ["3021","java","S","4.1","640 MB","11h","java -Xmx512m -jar /opt/app/worker.jar"],
+            ["884","dockerd","S","1.8","210 MB","11h","/usr/bin/dockerd -H fd://"],
+            ["7711","rsync","D","0.9","12 MB","4m","rsync -av /data/ backup:/data/"]];
+  return '<div class="card"><h4>进程'+b(2)+'<span class="r">214 个 · 2 个 D 状态</span></h4>'
+   +'<div style="margin-bottom:8px;display:flex;gap:7px;align-items:center"><input class="ipt" placeholder="筛选命令行…"><span style="font-size:11px;color:var(--t3)">点表头排序</span></div>'
+   +'<table><thead><tr><th>PID</th><th>名称</th><th>状态'+b(2)+'</th><th>CPU ▾</th><th>RSS'+b(2)+'</th><th>运行'+b(2)+'</th><th>命令行'+b(2)+'</th><th></th></tr></thead><tbody>'
+   +rows.map(function(r){
+     var st=r[2]==='D'?'<span class="pill err">D 不可中断</span>':r[2]==='R'?'<span class="pill ok">R</span>':'<span class="pill">S</span>';
+     return '<tr><td class="mono">'+r[0]+'</td><td>'+r[1]+'</td><td>'+st+'</td><td class="'+(parseFloat(r[3])>10?'warnv':'')+'">'+r[3]+'%</td>'
+      +'<td class="mono">'+r[4]+'</td><td class="mono">'+r[5]+'</td><td class="mono" style="max-width:230px;overflow:hidden;text-overflow:ellipsis">'+r[6]+'</td>'
+      +'<td><button class="btn">结束</button></td></tr>'}).join('')
+   +'</tbody></table>'
+   +'<div class="old">现在只有 pid / cpu% / mem% / 短名字。两个 java 进程分不清谁是谁；D 状态（卡在不可中断 IO）看不见——而这里恰恰是 mysqld 和 rsync 都卡在 IO 上，和前面 sda %util 94% 对上了。</div></div>';
+}
+function ctPanel(){return '<div class="card"><h4>容器</h4><div style="color:var(--t3);font-size:12px;padding:18px 0;text-align:center">保持现状，这次不动</div></div>'}
+function alPanel(){return '<div class="card"><h4>告警</h4><div style="color:var(--t3);font-size:12px;padding:18px 0;text-align:center">v0.36.0 已做，这次不动<br><span style="font-size:11px">（新指标可以接进阈值规则，是后续的事）</span></div></div>'}
+
+var P={ov:ov,cpu:cpuPanel,mem:memPanel,disk:diskPanel,net:netPanel,proc:procPanel,ct:ctPanel,al:alPanel};
+function go(id){cur=id;draw()}
+function phase(p,el){curPhase=p;
+  document.querySelectorAll('.ctl button').forEach(function(x){x.className=''});el.className='on';
+  $('phnote').textContent=p===0?'':p===1?'绿色部分：数据已在采，改解析即可':p===2?'橙色部分：多读约 5 个 /proc 文件':'紫色部分：时间窗口与保留';
+  draw();}
+function draw(){
+  $('tabs').innerHTML=TABS.map(function(t){
+    var cls='tb'+(t[0]===cur?' on':'')+(t[0]==='al'?' alert':'');
+    return '<button class="'+cls+'" onclick="go(\''+t[0]+'\')">'+t[1]+'</button>'}).join('')
+    +'<span class="spacer"></span>'
+    +'<span'+dim(3)+' style="font-size:11px;color:var(--t3)">窗口'+b(3)+'</span>'
+    +'<select class="sel"'+dim(3)+'><option>1 分钟</option><option selected>5 分钟</option><option>15 分钟</option><option>1 小时</option></select>'
+    +'<span style="font-size:11px;color:var(--t3);margin-left:4px">刷新</span>'
+    +'<select class="sel"><option>1s</option><option selected>2s</option><option>5s</option><option>10s</option></select>';
+  $('body').innerHTML=P[cur]();
+}
+draw();
+</script></body></html>
