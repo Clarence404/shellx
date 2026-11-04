@@ -9,6 +9,9 @@ import { ActivitySwitcher } from "./paneChrome";
 import { KpiRow } from "./monitor/KpiRow";
 import { LoadBand } from "./monitor/LoadBand";
 import { PerformanceTab } from "./monitor/PerformanceTab";
+import { CpuTab } from "./monitor/CpuTab";
+import { MemoryTab } from "./monitor/MemoryTab";
+import { NetworkTab } from "./monitor/NetworkTab";
 import { ProcessTab } from "./monitor/ProcessTab";
 import { DiskTab } from "./monitor/DiskTab";
 import { ContainerTab } from "./monitor/ContainerTab";
@@ -18,7 +21,7 @@ import { useWidthTier, type WidthTier } from "./monitor/useWidth";
 import { TriangleAlert } from "lucide-react";
 import { useT } from "../i18n";
 
-type SubTab = "performance" | "process" | "disk" | "container" | "alerts";
+type SubTab = "performance" | "cpu" | "memory" | "network" | "process" | "disk" | "container" | "alerts";
 
 const INTERVALS = [1, 2, 5, 10, 30] as const;
 type IntervalSecs = typeof INTERVALS[number];
@@ -234,7 +237,14 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
           background: "var(--panel-1)", borderBottom: "1px solid var(--border)",
           flexShrink: 0, flexWrap: "wrap",
         }}>
-          {([["performance", t("Performance")], ["process", t("Process")], ["disk", t("Disk")]] as [SubTab, string][]).map(([id, label]) => (
+          {([
+            ["performance", t("Overview")],
+            ["cpu", "CPU"],
+            ["memory", t("Memory")],
+            ["disk", t("Disk")],
+            ["network", t("Network")],
+            ["process", t("Process")],
+          ] as [SubTab, string][]).map(([id, label]) => (
             <button key={id} onClick={() => setSubTab(id)} style={{
               padding: "5px 12px", borderRadius: 6, fontSize: 12, cursor: "pointer", border: "none",
               background: subTab === id ? "var(--accent)" : "transparent",
@@ -294,6 +304,9 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
         {waiting && <MonitorWaiting unsupported={unsupported} intervalSecs={intervalSecs} />}
         {!waiting && <KpiRow snapshots={snapshots} onJump={setSubTab} />}
         {!waiting && subTab === "performance" && <PerformanceTab snapshots={snapshots} intervalSecs={intervalSecs} />}
+        {!waiting && subTab === "cpu" && <CpuTab snapshots={snapshots} intervalSecs={intervalSecs} />}
+        {!waiting && subTab === "memory" && <MemoryTab snapshots={snapshots} intervalSecs={intervalSecs} />}
+        {!waiting && subTab === "network" && <NetworkTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "process" && <ProcessTab processes={latest?.processes ?? []} />}
         {!waiting && subTab === "disk" && <DiskTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "container" && <ContainerTab containers={latest?.containers ?? []} loaded={latest?.containersLoaded ?? false} denied={latest?.system.dockerDenied ?? false} />}

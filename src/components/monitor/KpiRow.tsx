@@ -5,7 +5,7 @@ import {
 } from "./format";
 import { useT } from "../../i18n";
 
-type SubTab = "performance" | "process" | "disk";
+type SubTab = "performance" | "cpu" | "memory" | "network" | "process" | "disk";
 
 interface KpiDef {
   key: string;
@@ -46,28 +46,28 @@ export function KpiRow({
       value: (latest.cpu?.totalPct ?? 0).toFixed(1), unit: "%",
       sub: `${latest.cpu?.corePct.length ?? 0} ${t("cores")}`,
       values: series(snapshots, (s) => s.cpu?.totalPct ?? 0),
-      color: "var(--accent)", badgePct: latest.cpu?.totalPct ?? 0, jump: "performance",
+      color: "var(--accent)", badgePct: latest.cpu?.totalPct ?? 0, jump: "cpu",
     },
     {
       key: "mem", label: t("Memory"),
       value: memPct.toFixed(0), unit: "%",
       sub: `${fmtKbShort(mem.usedKb)} / ${fmtKbShort(mem.totalKb)}`,
       values: series(snapshots, (s) => s.memory.totalKb ? (s.memory.usedKb / s.memory.totalKb) * 100 : 0),
-      color: "var(--success)", badgePct: memPct, jump: "performance",
+      color: "var(--success)", badgePct: memPct, jump: "memory",
     },
     {
       key: "swap", label: "Swap",
       value: swapPct.toFixed(0), unit: "%",
       sub: `${fmtKbShort(mem.swapUsedKb)} / ${fmtKbShort(mem.swapTotalKb)}`,
       values: series(snapshots, (s) => s.memory.swapTotalKb ? (s.memory.swapUsedKb / s.memory.swapTotalKb) * 100 : 0),
-      color: "var(--text-3)", jump: "performance",
+      color: "var(--text-3)", jump: "memory",
     },
     {
       key: "net", label: t("Network"),
       value: fmtRateShort(net.rx + net.tx).v, unit: fmtRateShort(net.rx + net.tx).u,
       sub: `↓${fmtRateShort(net.rx).v}${fmtRateShort(net.rx).u} ↑${fmtRateShort(net.tx).v}${fmtRateShort(net.tx).u}`,
       values: series(snapshots, (s) => { const r = netRate(s); return r.rx + r.tx; }),
-      color: "var(--accent)", jump: "performance",
+      color: "var(--accent)", jump: "network",
     },
     {
       key: "disk", label: t("Disk I/O"),
