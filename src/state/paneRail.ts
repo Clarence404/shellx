@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { useToasts } from "./toasts";
+import { useToasts, SHORT_TOAST_MS } from "./toasts";
 import { translate } from "../i18n";
 import { useSettingsStore } from "./settings";
 
@@ -33,18 +33,31 @@ export function saveCollapsed(collapsed: boolean): void {
   } catch { /* private mode — fine, it just won't be remembered */ }
 }
 
-/** True the first time the rail is folded away on this machine; the
- *  caller shows the hint and marks it seen. */
+/** Belt to localStorage's braces. Storage can be unavailable, and it is
+ *  also wiped by anything that resets the dev profile — without this the
+ *  "first fold" hint fires on every fold, which is precisely the nagging
+ *  it exists to avoid. At most one per run, whatever storage does. */
+let hintedThisRun = false;
+
+/** True the first time the rail is folded away; the caller shows the
+ *  hint and marks it seen. */
 export function takeFirstFoldHint(): boolean {
+  if (hintedThisRun) return false;
+  hintedThisRun = true;
   try {
     if (localStorage.getItem(HINT_KEY) === "1") return false;
     localStorage.setItem(HINT_KEY, "1");
     return true;
   } catch {
-    // No storage, no memory of having shown it — better to hint every
-    // time than to leave someone with a pane they cannot switch.
+    // No storage, so no memory of having shown it across launches —
+    // once per run beats never telling someone how to get the rail back.
     return true;
   }
+}
+
+/** Tests only: a fresh run. */
+export function resetFoldHintForTests(): void {
+  hintedThisRun = false;
 }
 
 interface PaneRailState {
@@ -81,5 +94,6 @@ export function toggleRail(): void {
   useToasts.getState().show({
     title: t("Activity rail hidden"),
     body: t("Right-click the pane, or press Ctrl+1 to Ctrl+4, to switch views."),
+    ttl: SHORT_TOAST_MS,
   });
 }

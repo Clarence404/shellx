@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { usePaneRail, loadCollapsed, saveCollapsed, takeFirstFoldHint, toggleRail } from "./paneRail";
+import { usePaneRail, loadCollapsed, saveCollapsed, takeFirstFoldHint, toggleRail, resetFoldHintForTests } from "./paneRail";
 import { useToasts } from "./toasts";
 
 beforeEach(() => {
   localStorage.clear();
   usePaneRail.setState({ collapsed: false });
   useToasts.setState({ toasts: [] });
+  resetFoldHintForTests();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -68,10 +69,17 @@ describe("folding away to nothing", () => {
     expect(takeFirstFoldHint()).toBe(false);
   });
 
-  it("with no storage it hints every time rather than never", () => {
+  it("with no storage it still hints once, and only once, per run", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
-    // Better a repeated hint than a pane someone cannot switch.
+    // The in-memory guard is what stops a hint on every single fold when
+    // localStorage is unavailable or has just been wiped.
     expect(takeFirstFoldHint()).toBe(true);
+    expect(takeFirstFoldHint()).toBe(false);
+  });
+
+  it("a wiped store does not bring the hint back inside the same run", () => {
     expect(takeFirstFoldHint()).toBe(true);
+    localStorage.clear();
+    expect(takeFirstFoldHint()).toBe(false);
   });
 });
