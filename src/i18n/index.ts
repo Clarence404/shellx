@@ -282,6 +282,7 @@ const zh: Record<string, string> = {
   "Send to remote": "发送到远端",
   "Switch to": "切换到",
   "Activity rail hidden": "活动栏已收起",
+  "Got it": "知道了",
   "Right-click the pane, or press Ctrl+1 to Ctrl+4, to switch views.": "右键窗格，或按 Ctrl+1 ~ Ctrl+4 切换视图。",
   "Show the activity rail": "展开活动栏",
   "Only one pane": "只有一格",

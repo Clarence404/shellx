@@ -33,31 +33,27 @@ export function saveCollapsed(collapsed: boolean): void {
   } catch { /* private mode — fine, it just won't be remembered */ }
 }
 
-/** Belt to localStorage's braces. Storage can be unavailable, and it is
- *  also wiped by anything that resets the dev profile — without this the
- *  "first fold" hint fires on every fold, which is precisely the nagging
- *  it exists to avoid. At most one per run, whatever storage does. */
-let hintedThisRun = false;
-
-/** True the first time the rail is folded away; the caller shows the
- *  hint and marks it seen. */
-export function takeFirstFoldHint(): boolean {
-  if (hintedThisRun) return false;
-  hintedThisRun = true;
+/**
+ * Whether the fold hint has been acknowledged.
+ *
+ * Only the toast's own button counts. Closing the card, clicking away
+ * or letting it time out are all "I did not read that", so the hint
+ * comes back on the next fold — the whole point is that someone who
+ * folds the rail knows how to get it back, and a toast that scrolled
+ * past unread has not told them anything.
+ */
+export function foldHintAcknowledged(): boolean {
   try {
-    if (localStorage.getItem(HINT_KEY) === "1") return false;
-    localStorage.setItem(HINT_KEY, "1");
-    return true;
+    return localStorage.getItem(HINT_KEY) === "1";
   } catch {
-    // No storage, so no memory of having shown it across launches —
-    // once per run beats never telling someone how to get the rail back.
-    return true;
+    return false;
   }
 }
 
-/** Tests only: a fresh run. */
-export function resetFoldHintForTests(): void {
-  hintedThisRun = false;
+export function acknowledgeFoldHint(): void {
+  try {
+    localStorage.setItem(HINT_KEY, "1");
+  } catch { /* private mode — it will ask again, which is the safe way to fail */ }
 }
 
 interface PaneRailState {
@@ -82,18 +78,19 @@ export const usePaneRail = create<PaneRailState>((set) => ({
  * The one entry point everything folds through — the rail's own button,
  * the context menus and the keyboard chord.
  *
- * Folding takes the rail to nothing at all, so the very first fold says
- * where the way back is. Once is enough: after that the right-click
- * menu and Ctrl+1..4 are the way this person works.
+ * Folding takes the rail to nothing at all, so each fold says where the
+ * way back is until someone presses "Got it" on the hint. Pressing it is
+ * the only thing that stops it.
  */
 export function toggleRail(): void {
   usePaneRail.getState().toggle();
   if (!usePaneRail.getState().collapsed) return;
-  if (!takeFirstFoldHint()) return;
+  if (foldHintAcknowledged()) return;
   const t = (k: string) => translate(useSettingsStore.getState().language, k);
   useToasts.getState().show({
     title: t("Activity rail hidden"),
     body: t("Right-click the pane, or press Ctrl+1 to Ctrl+4, to switch views."),
     ttl: SHORT_TOAST_MS,
+    action: { label: t("Got it"), onClick: acknowledgeFoldHint },
   });
 }

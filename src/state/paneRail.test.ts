@@ -1,12 +1,11 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { usePaneRail, loadCollapsed, saveCollapsed, takeFirstFoldHint, toggleRail, resetFoldHintForTests } from "./paneRail";
+import { usePaneRail, loadCollapsed, saveCollapsed, foldHintAcknowledged, acknowledgeFoldHint, toggleRail } from "./paneRail";
 import { useToasts } from "./toasts";
 
 beforeEach(() => {
   localStorage.clear();
   usePaneRail.setState({ collapsed: false });
   useToasts.setState({ toasts: [] });
-  resetFoldHintForTests();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -45,16 +44,28 @@ describe("pane activity rail", () => {
 });
 
 describe("folding away to nothing", () => {
-  it("says where the way back is, the first time only", () => {
-    toggleRail();
-    expect(usePaneRail.getState().collapsed).toBe(true);
+  it("hints on every fold until someone presses Got it", () => {
+    toggleRail();                      // fold
     expect(useToasts.getState().toasts).toHaveLength(1);
 
-    toggleRail();            // unfold
-    toggleRail();            // fold again
-    // Once is enough: after that the menu and Ctrl+1..4 are how this
-    // person works, and a toast every time is nagging.
+    // Closed, clicked away or timed out — none of those is an answer.
+    useToasts.setState({ toasts: [] });
+    toggleRail();                      // unfold
+    toggleRail();                      // fold again
     expect(useToasts.getState().toasts).toHaveLength(1);
+  });
+
+  it("the button is the only thing that stops it", () => {
+    toggleRail();
+    const toast = useToasts.getState().toasts[0];
+    expect(toast.action).toBeDefined();
+    toast.action!.onClick();
+    expect(foldHintAcknowledged()).toBe(true);
+
+    useToasts.setState({ toasts: [] });
+    toggleRail();                      // unfold
+    toggleRail();                      // fold again
+    expect(useToasts.getState().toasts).toHaveLength(0);
   });
 
   it("says nothing when the rail comes back", () => {
@@ -64,22 +75,18 @@ describe("folding away to nothing", () => {
     expect(useToasts.getState().toasts).toHaveLength(0);
   });
 
-  it("the hint is a one-shot that marks itself seen", () => {
-    expect(takeFirstFoldHint()).toBe(true);
-    expect(takeFirstFoldHint()).toBe(false);
+  it("an acknowledgement outlives the window", () => {
+    acknowledgeFoldHint();
+    expect(foldHintAcknowledged()).toBe(true);
+    expect(localStorage.getItem("shellx.paneRailHintSeen")).toBe("1");
   });
 
-  it("with no storage it still hints once, and only once, per run", () => {
+  it("with no storage it asks again rather than going quiet", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
-    // The in-memory guard is what stops a hint on every single fold when
-    // localStorage is unavailable or has just been wiped.
-    expect(takeFirstFoldHint()).toBe(true);
-    expect(takeFirstFoldHint()).toBe(false);
-  });
-
-  it("a wiped store does not bring the hint back inside the same run", () => {
-    expect(takeFirstFoldHint()).toBe(true);
-    localStorage.clear();
-    expect(takeFirstFoldHint()).toBe(false);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
+    acknowledgeFoldHint();
+    // Failing towards "ask again" beats failing towards a pane nobody
+    // knows how to switch.
+    expect(foldHintAcknowledged()).toBe(false);
   });
 });
