@@ -14,6 +14,22 @@ describe("pane activity rail", () => {
     expect(loadCollapsed()).toBe(false);
   });
 
+  it("a machine that has never folded it gets it open", async () => {
+    // The store reads storage once, at module load — so this is the
+    // only honest way to assert the out-of-the-box state.
+    localStorage.clear();
+    vi.resetModules();
+    const fresh = await import("./paneRail");
+    expect(fresh.usePaneRail.getState().collapsed).toBe(false);
+  });
+
+  it("only an exact stored 1 folds it, so junk opens rather than hides", async () => {
+    localStorage.setItem("shellx.paneRailCollapsed", "true");
+    vi.resetModules();
+    const fresh = await import("./paneRail");
+    expect(fresh.usePaneRail.getState().collapsed).toBe(false);
+  });
+
   it("toggling writes the choice straight through", () => {
     usePaneRail.getState().toggle();
     expect(usePaneRail.getState().collapsed).toBe(true);
