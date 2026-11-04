@@ -23,7 +23,8 @@ export function CoreHeatmap({ cores }: { cores: number[] }) {
   return (
     <>
       <div style={{
-        display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 4, marginTop: 10,
+        display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+        gap: 4, marginTop: 10,
       }}>
         {cores.map((v, i) => {
           const pct = Math.max(0, Math.min(100, v));
@@ -35,13 +36,13 @@ export function CoreHeatmap({ cores }: { cores: number[] }) {
               key={i}
               title={`C${i} · ${pct.toFixed(1)}%`}
               style={{
-                position: "relative", aspectRatio: "1", borderRadius: 4,
+                position: "relative", height: 34, borderRadius: 4,
                 background: "var(--panel-2)", overflow: "hidden",
               }}
             >
               <div style={{
                 position: "absolute", left: 0, right: 0, bottom: 0,
-                height: `${pct}%`, background: fill,
+                height: pct > 0 ? `max(2px, ${pct}%)` : 0, background: fill,
                 transition: "height 300ms ease",
               }} />
               <span style={{
@@ -59,7 +60,7 @@ export function CoreHeatmap({ cores }: { cores: number[] }) {
           );
         })}
       </div>
-      <div style={{ fontSize: 9, color: "var(--text-3)", textAlign: "center", marginTop: 4 }}>
+      <div style={{ fontSize: 9, color: "var(--text-3)", marginTop: 5 }}>
         C0 — C{cores.length - 1} · {t("per-core usage %")}
         {busiest >= 80 && (
           <span style={{ color: "var(--warn)" }}> · {t("busiest")} {busiest.toFixed(0)}%</span>

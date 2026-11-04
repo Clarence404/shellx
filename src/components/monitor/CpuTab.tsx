@@ -49,7 +49,6 @@ export function CpuTab({ snapshots, intervalSecs }: {
 
   return (
     <div style={{ padding: "12px 16px 16px" }}>
-      <div style={sect}>{t("Where the time went")}</div>
       <div style={{ ...card, marginBottom: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 10 }}>
           <Cpu size={14} style={{ color: "var(--text-2)" }} />
@@ -86,23 +85,16 @@ export function CpuTab({ snapshots, intervalSecs }: {
             </span>
           ))}
         </div>
+        {cores > 0 && (
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+            <CoreHeatmap cores={latest.cpu!.corePct} />
+          </div>
+        )}
       </div>
 
-      <div style={{
-        display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 12,
-      }}>
-        <div>
-          <div style={sect}>{t("Per core")}</div>
-          <div style={card}>
-            {cores > 0
-              ? <CoreHeatmap cores={latest.cpu!.corePct} />
-              : <Empty text={t("No per-core data reported.")} />}
-          </div>
-        </div>
-
-        <div>
-          <div style={sect}>{t("Load and contention")}</div>
-          <div style={card}>
+      <div style={{ marginTop: 12 }}>
+        <div style={sect}>{t("Load and contention")}</div>
+        <div style={card}>
             {latest.load ? (
               <>
                 <div style={{
@@ -139,7 +131,6 @@ export function CpuTab({ snapshots, intervalSecs }: {
               </div>
             )}
           </div>
-        </div>
       </div>
     </div>
   );
