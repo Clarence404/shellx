@@ -27,7 +27,6 @@ describe("the KPI tiles are navigation", () => {
   const cases: Array<[string, string]> = [
     ["CPU", "cpu"],
     ["Memory", "memory"],
-    ["Swap", "memory"],
     ["Network", "network"],
     ["Disk I/O", "disk"],
   ];
@@ -42,9 +41,25 @@ describe("the KPI tiles are navigation", () => {
     });
   }
 
-  it("no two tiles lead to the same place by accident", () => {
-    const targets = cases.map(([, t]) => t);
-    // Swap belongs with memory; everything else is distinct.
-    expect(new Set(targets).size).toBe(4);
+  it("every tile leads somewhere of its own", () => {
+    expect(new Set(cases.map(([, target]) => target)).size).toBe(cases.length);
+  });
+
+  it("there is no standalone swap tile — occupancy alone says nothing", () => {
+    render(<KpiRow snapshots={[snap()]} onJump={vi.fn()} />);
+    expect(screen.queryByText("Swap")).toBeNull();
+  });
+
+  it("the memory tile reads out headroom while swap is quiet", () => {
+    render(<KpiRow snapshots={[snap()]} onJump={vi.fn()} />);
+    expect(screen.getByText(/available/)).toBeInTheDocument();
+  });
+
+  it("…and calls out swap only once pages are actually moving", () => {
+    const s = snap();
+    s.paging = { swapInPerSec: 0, swapOutPerSec: 540, majorFaultsPerSec: 0 };
+    render(<KpiRow snapshots={[s]} onJump={vi.fn()} />);
+    expect(screen.getByText(/swap/)).toBeInTheDocument();
+    expect(screen.getByText(/540/)).toBeInTheDocument();
   });
 });
