@@ -18,6 +18,11 @@ interface Props {
   height?: number;
   /** Fixed scale ceiling (e.g. 100 for CPU%); auto if omitted. */
   max?: number;
+  /** Draw the series as bands stacked on each other rather than
+   *  independent lines — for a breakdown whose parts add up to a whole,
+   *  like CPU time split by where it went. The tooltip still reads each
+   *  series' own value, not its running total. */
+  stacked?: boolean;
 }
 
 const VW = 600; // internal viewBox width; scales to container via width:100%
@@ -27,13 +32,19 @@ const VW = 600; // internal viewBox width; scales to container via width:100%
  * a tooltip reading the value(s) at that time and how long ago it was.
  * The SVG scales with its card; the stroke stays crisp via non-scaling.
  */
-export function MetricChart({ series, intervalSecs, format, height = 74, max }: Props) {
+export function MetricChart({ series, intervalSecs, format, height = 74, max, stacked }: Props) {
   const t = useT();
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const n = Math.max(...series.map((s) => s.values.length), 0);
-  const ceil = max ?? Math.max(1, ...series.flatMap((s) => s.values));
+  // Stacked bands are drawn at their running total, so the scale has to
+  // fit the sum of a column, not the tallest single series.
+  const stackTops = stacked
+    ? series.map((_, si) => Array.from({ length: n }, (_, i) =>
+        series.slice(0, si + 1).reduce((sum, s) => sum + (s.values[i] ?? 0), 0)))
+    : null;
+  const ceil = max ?? Math.max(1, ...(stackTops ?? series.map((s) => s.values)).flat());
 
   function path(vals: number[], close: boolean): string {
     if (vals.length < 2) return "";
@@ -69,11 +80,16 @@ export function MetricChart({ series, intervalSecs, format, height = 74, max }: 
         preserveAspectRatio="none"
         style={{ display: "block", width: "100%", height }}
       >
-        {series.map((s, i) => (
+        {(stacked ? series.map((s, i) => [s, i] as const).reverse() : series.map((s, i) => [s, i] as const)).map(([s, i]) => {
+          // Later bands sit on top, so they are drawn first and the
+          // earlier ones paint over them — each closed area reaches the
+          // baseline, and the overlap is what makes the bands read.
+          const drawn = stackTops ? stackTops[i] : s.values;
+          return (
           <g key={i}>
-            {s.fill && <path d={path(s.values, true)} fill={s.fill} stroke="none" />}
+            {s.fill && <path d={path(drawn, true)} fill={s.fill} stroke="none" />}
             <path
-              d={path(s.values, false)}
+              d={path(drawn, false)}
               fill="none"
               stroke={s.color}
               strokeWidth={1.8}
@@ -81,7 +97,8 @@ export function MetricChart({ series, intervalSecs, format, height = 74, max }: 
               vectorEffect="non-scaling-stroke"
             />
           </g>
-        ))}
+          );
+        })}
       </svg>
       {hoverIdx != null && n > 1 && (
         <>

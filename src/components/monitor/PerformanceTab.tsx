@@ -8,6 +8,59 @@ const cardStyle: React.CSSProperties = {
   background: "var(--panel-1)", border: "1px solid var(--border)",
   borderRadius: 12, padding: "14px 16px",
 };
+/** The four shares of CPU time worth naming, bottom band first. Warm
+ *  colours for the two that mean "not your code running": time lost to
+ *  disk waits and to the hypervisor. */
+const CPU_BANDS = [
+  { key: "userPct", label: "user", color: "#4c7cff", fill: "rgba(76,124,255,0.30)",
+    hint: "Your processes, user space" },
+  { key: "systemPct", label: "sys", color: "#14b8a6", fill: "rgba(20,184,166,0.30)",
+    hint: "Kernel work on their behalf, interrupts included" },
+  { key: "iowaitPct", label: "iowait", color: "#e8a33d", fill: "rgba(232,163,61,0.32)",
+    hint: "Idle only because it is waiting for disk" },
+  { key: "stealPct", label: "steal", color: "#e5484d", fill: "rgba(229,72,77,0.30)",
+    hint: "Taken by the hypervisor — this VM asked and did not get it" },
+] as const satisfies ReadonlyArray<{
+  key: "userPct" | "systemPct" | "iowaitPct" | "stealPct";
+  label: string; color: string; fill: string; hint: string;
+}>;
+
+/** Errors and drops per interface, shown only when there are some.
+ *  These are counters since boot rather than rates: a handful of drops
+ *  an hour ago still explains a stall, and a per-second figure would
+ *  round them away to nothing. A clean host sees no extra row at all. */
+function NetErrors({ interfaces }: { interfaces: MonitorSnapshot["network"] }) {
+  const t = useT();
+  const bad = interfaces.filter(
+    (n) => n.rxErrors + n.rxDropped + n.txErrors + n.txDropped > 0,
+  );
+  if (bad.length === 0) return null;
+  return (
+    <div style={{
+      marginTop: 9, paddingTop: 8, borderTop: "1px solid var(--border)",
+      fontSize: 10.5, color: "var(--text-2)", display: "flex",
+      flexDirection: "column", gap: 3,
+    }}>
+      {bad.map((n) => (
+        <div key={n.iface} style={{ display: "flex", gap: 10 }}>
+          <span style={{ fontFamily: "var(--font-mono)", color: "var(--text-1)" }}>{n.iface}</span>
+          <span style={{ marginLeft: "auto" }}>
+            {t("errors")}{" "}
+            <b style={{ color: n.rxErrors + n.txErrors > 0 ? "var(--warn)" : "var(--text-2)" }}>
+              {n.rxErrors + n.txErrors}
+            </b>
+            {"  ·  "}
+            {t("dropped")}{" "}
+            <b style={{ color: n.rxDropped + n.txDropped > 0 ? "var(--error)" : "var(--text-2)" }}>
+              {n.rxDropped + n.txDropped}
+            </b>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const headStyle: React.CSSProperties = {
   display: "flex", alignItems: "center", gap: 7, marginBottom: 10,
 };
@@ -75,17 +128,35 @@ export function PerformanceTab({
               {(latest.cpu?.totalPct ?? 0).toFixed(1)}</b>%
           </span>
         </div>
+        {/* Four bands rather than one line: a host at 3% busy that is
+            spending 20% of its time in iowait is not an idle host, and a
+            single "CPU %" cannot say so. */}
         <MetricChart
           height={74}
           intervalSecs={intervalSecs}
           max={100}
+          stacked
           format={(v) => `${v.toFixed(1)} %`}
-          series={[{
-            values: series(snapshots, (s) => s.cpu?.totalPct ?? 0),
-            color: "var(--accent)", fill: "color-mix(in srgb, var(--accent) 12%, transparent)",
-            label: "CPU",
-          }]}
+          series={CPU_BANDS.map((band) => ({
+            values: series(snapshots, (s) => (s.cpu ? s.cpu[band.key] : 0)),
+            color: band.color,
+            fill: band.fill,
+            label: t(band.label),
+          }))}
         />
+        <div style={{
+          display: "flex", flexWrap: "wrap", gap: "2px 12px",
+          fontSize: 10.5, color: "var(--text-2)", marginTop: 7,
+        }}>
+          {CPU_BANDS.map((band) => (
+            <span key={band.key} title={t(band.hint)}>
+              <Dot c={band.color} />{t(band.label)}{" "}
+              <b style={{ color: "var(--text-1)", fontVariantNumeric: "tabular-nums" }}>
+                {(latest.cpu?.[band.key] ?? 0).toFixed(1)}%
+              </b>
+            </span>
+          ))}
+        </div>
         {latest.cpu && latest.cpu.corePct.length > 0 && <CoreHeatmap cores={latest.cpu.corePct} />}
       </div>
 
@@ -95,7 +166,7 @@ export function PerformanceTab({
           <MemoryStick size={14} style={{ color: "var(--text-2)" }} />
           <span style={{ fontSize: 12, fontWeight: 600 }}>{t("Memory")}</span>
           <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-2)" }}>
-            <b style={{ fontSize: 15, color: "var(--text-1)" }}>{fmtKb(usedKb)}</b> / {fmtKb(mem.totalKb)}
+            <b style={{ fontSize: 15, color: "var(--text-1)" }}>{fmtKb(mem.availableKb)}</b> {t("available")}
           </span>
         </div>
         <div style={{
@@ -108,7 +179,9 @@ export function PerformanceTab({
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-2)", marginTop: 8 }}>
           <span><Dot c="var(--accent)" />{t("Used")} <b style={{ color: "var(--text-1)" }}>{fmtKb(usedKb)}</b></span>
           <span><Dot c="color-mix(in srgb, var(--accent) 45%, var(--panel-2))" />{t("Cache")} <b style={{ color: "var(--text-1)" }}>{fmtKb(cachedKb)}</b></span>
-          <span>{t("Free")} <b style={{ color: "var(--text-1)" }}>{fmtKb(freeKb)}</b></span>
+          <span title={t("Free plus the reclaimable part of cache")}>
+            {t("Available")} <b style={{ color: "var(--text-1)" }}>{fmtKb(mem.availableKb)}</b>
+          </span>
         </div>
         <div style={{ ...headStyle, margin: "14px 0 6px" }}>
           <span style={{ fontSize: 11, color: "var(--text-2)", fontWeight: 600 }}>Swap</span>
@@ -142,6 +215,7 @@ export function PerformanceTab({
           a={{ k: t("Download"), v: fmtRate(net.rx), c: "var(--success)", tot: `${t("total")} ↓${fmtBytesTotal(latest.sinceBoot.netRxTotal)}` }}
           b={{ k: t("Upload"), v: fmtRate(net.tx), c: "var(--accent)", tot: `${t("total")} ↑${fmtBytesTotal(latest.sinceBoot.netTxTotal)}` }}
         />
+        <NetErrors interfaces={latest.network} />
       </div>
 
       {/* Disk I/O */}

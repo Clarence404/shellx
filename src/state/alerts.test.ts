@@ -14,11 +14,12 @@ import type { Alert } from "../types/alerts";
 function snap(connectionId: string, cpu: number, disks: Array<[string, number]> = [["/", 10]]): MonitorSnapshot {
   return {
     connectionId, ts: 0,
-    cpu: { totalPct: cpu, corePct: [cpu] },
-    memory: { totalKb: 1000, usedKb: 100, cachedKb: 0, freeKb: 0, swapTotalKb: 0, swapUsedKb: 0 },
+    cpu: { totalPct: cpu, corePct: [cpu], userPct: 0, systemPct: 0, iowaitPct: 0, stealPct: 0 },
+    memory: { totalKb: 1000, availableKb: 900, usedKb: 100, cachedKb: 0, freeKb: 0, swapTotalKb: 0, swapUsedKb: 0 },
     network: [], processes: [],
     disks: disks.map(([target, usePct]) => ({ target, sizeMb: 100, usedMb: usePct, availMb: 1, usePct })),
     diskIo: { readBytesPerSec: 0, writeBytesPerSec: 0 },
+    deviceIo: [],
     system: { hostname: "h", os: "", kernel: "", arch: "", uptimeSecs: 1, cpuModel: "", virt: "", hasDocker: false, dockerDenied: false },
     containers: [], containersLoaded: true, failedUnits: [],
     load: { one: 0.1, five: 0, fifteen: 0 },

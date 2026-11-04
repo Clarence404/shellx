@@ -16,9 +16,9 @@ function snap(over: {
   return {
     connectionId: CONN,
     ts: 0,
-    cpu: over.cpu === null ? null : { totalPct: over.cpu ?? 10, corePct: Array(cores).fill(over.cpu ?? 10) },
+    cpu: over.cpu === null ? null : { totalPct: over.cpu ?? 10, corePct: Array(cores).fill(over.cpu ?? 10), userPct: 0, systemPct: 0, iowaitPct: 0, stealPct: 0 },
     memory: {
-      totalKb: over.totalKb ?? 1000, usedKb: over.usedKb ?? 100, cachedKb: 0, freeKb: 0,
+      totalKb: over.totalKb ?? 1000, availableKb: 0, usedKb: over.usedKb ?? 100, cachedKb: 0, freeKb: 0,
       swapTotalKb: over.swapTotalKb ?? 0, swapUsedKb: over.swapUsedKb ?? 0,
     },
     network: [],
@@ -27,6 +27,7 @@ function snap(over: {
       target, sizeMb: 100, usedMb: usePct, availMb: 100 - usePct, usePct,
     })),
     diskIo: { readBytesPerSec: 0, writeBytesPerSec: 0 },
+    deviceIo: [],
     system: {
       hostname: "h", os: "o", kernel: "k", arch: "a", uptimeSecs: 1, cpuModel: "",
       virt: "", hasDocker: false, dockerDenied: false,

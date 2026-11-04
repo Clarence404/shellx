@@ -1,10 +1,19 @@
 export interface CpuInfo {
   totalPct: number;
   corePct: number[];
+  /** Where the busy time went, as a share of the whole interval.
+   *  iowait = waiting on disk, steal = the hypervisor took it. */
+  userPct: number;
+  systemPct: number;
+  iowaitPct: number;
+  stealPct: number;
 }
 
 export interface MemInfo {
   totalKb: number;
+  /** Free plus the reclaimable part of cache — what an allocation can
+   *  actually get, and the number to judge pressure by. */
+  availableKb: number;
   usedKb: number;
   cachedKb: number;
   freeKb: number;
@@ -16,6 +25,11 @@ export interface NetworkInfo {
   iface: string;
   rxBytesPerSec: number;
   txBytesPerSec: number;
+  /** Totals since boot, not rates: a few drops an hour ago still count. */
+  rxErrors: number;
+  rxDropped: number;
+  txErrors: number;
+  txDropped: number;
 }
 
 export interface ProcessRow {
@@ -34,6 +48,19 @@ export interface DiskMount {
 }
 
 export interface DiskIo {
+  readBytesPerSec: number;
+  writeBytesPerSec: number;
+}
+
+/** One block device over the last interval — what `iostat` is read for. */
+export interface DeviceIo {
+  name: string;
+  /** Share of the interval with a request in flight; near 100 = saturated. */
+  utilPct: number;
+  /** Mean request wait including queue time, in ms. */
+  awaitMs: number;
+  readIops: number;
+  writeIops: number;
   readBytesPerSec: number;
   writeBytesPerSec: number;
 }
@@ -93,6 +120,8 @@ export interface MonitorSnapshot {
   processes: ProcessRow[];
   disks: DiskMount[];
   diskIo: DiskIo;
+  /** Per-device I/O, busiest first. Empty on the first sample. */
+  deviceIo: DeviceIo[];
   system: SystemInfo;
   containers: ContainerRow[];
   containersLoaded: boolean;

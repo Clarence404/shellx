@@ -1,4 +1,4 @@
-import type { MonitorSnapshot, DiskMount } from "../../types/monitor";
+import type { MonitorSnapshot, DiskMount, DeviceIo } from "../../types/monitor";
 import { MetricChart } from "./MetricChart";
 import { fmtRate, healthOf, healthColor, series } from "./format";
 import { useT } from "../../i18n";
@@ -70,6 +70,15 @@ export function DiskTab({
         ))}
       </div>
 
+      {latest.deviceIo.length > 0 && (
+        <>
+          <div style={sectStyle}>{t("Per device")}</div>
+          <div style={{ ...cardStyle, marginBottom: 12, overflow: "hidden" }}>
+            <DeviceTable devices={latest.deviceIo} />
+          </div>
+        </>
+      )}
+
       <div style={sectStyle}>{t("Disk I/O")}</div>
       <div style={{ ...cardStyle, padding: "14px 16px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 10 }}>
@@ -94,6 +103,67 @@ export function DiskTab({
       </div>
     </div>
   );
+}
+
+/** Saturation and latency, the two readings a throughput total hides: a
+ *  device can be pinned at 100% util with a 200 ms wait while the summed
+ *  transfer rate across the host looks like nothing is happening. */
+function DeviceTable({ devices }: { devices: DeviceIo[] }) {
+  const t = useT();
+  const th: React.CSSProperties = {
+    textAlign: "right", fontSize: 10, letterSpacing: 0.3, textTransform: "uppercase",
+    color: "var(--text-3)", fontWeight: 700, padding: "8px 12px", whiteSpace: "nowrap",
+  };
+  const td: React.CSSProperties = {
+    textAlign: "right", fontSize: 11.5, padding: "7px 12px",
+    fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums",
+    borderTop: "1px solid var(--border)", whiteSpace: "nowrap",
+  };
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+      <thead>
+        <tr>
+          <th style={{ ...th, textAlign: "left" }}>{t("Device")}</th>
+          <th style={th} title={t("Share of time with a request in flight")}>%util</th>
+          <th style={th} title={t("Mean request wait, queue time included")}>await</th>
+          <th style={th}>IOPS</th>
+          <th style={th}>{t("Read")}</th>
+          <th style={th}>{t("Write")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {devices.map((d) => (
+          <tr key={d.name}>
+            <td style={{ ...td, textAlign: "left", fontWeight: 600 }}>{d.name}</td>
+            <td style={{ ...td, color: utilColor(d.utilPct), fontWeight: d.utilPct >= 80 ? 700 : 400 }}>
+              {d.utilPct.toFixed(0)}%
+            </td>
+            <td style={{ ...td, color: awaitColor(d.awaitMs), fontWeight: d.awaitMs >= 100 ? 700 : 400 }}>
+              {d.awaitMs < 10 ? d.awaitMs.toFixed(1) : d.awaitMs.toFixed(0)} ms
+            </td>
+            <td style={td}>{Math.round(d.readIops + d.writeIops)}</td>
+            <td style={td}>{fmtRate(d.readBytesPerSec)}</td>
+            <td style={td}>{fmtRate(d.writeBytesPerSec)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** A device past 80% of the interval busy has little headroom left. */
+function utilColor(pct: number): string {
+  if (pct >= 80) return "var(--error)";
+  if (pct >= 50) return "var(--warn)";
+  return "var(--text-1)";
+}
+
+/** Rough bands for spinning rust and SSDs alike: single-digit ms is
+ *  healthy, 100 ms+ means requests are piling up behind the device. */
+function awaitColor(ms: number): string {
+  if (ms >= 100) return "var(--error)";
+  if (ms >= 20) return "var(--warn)";
+  return "var(--text-1)";
 }
 
 function Rate({ k, v, c, tot }: { k: string; v: string; c: string; tot: string }) {
