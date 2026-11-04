@@ -1,22 +1,27 @@
-import { Monitor, Folder, Network, Activity } from "lucide-react";
+import { Monitor, Folder, Network, Activity, ChevronRight, ChevronLeft } from "lucide-react";
 import { useSessions } from "../state/sessions";
 import { useHostsStore } from "../state/hosts";
 import { useSettingsStore } from "../state/settings";
+import { usePaneRail } from "../state/paneRail";
 import { activitiesFor, clampActivity } from "../state/activities";
 import type { ActivityKind } from "../types/connection";
 import { useT } from "../i18n";
 
 /**
- * Terminal / Files / Tunnels / Monitor for one session, in exactly one
- * place per pane: the pane's own header row (see PaneHeader in
- * PaneLayout), at the right end, in all four activities.
+ * Terminal / Files / Tunnels / Monitor for one session, as a rail down
+ * the pane's right edge — the same icon-over-label language as the app's
+ * own activity rail on the left, except this one belongs to one pane.
  *
- * Until v1.2 it was icon-only and it moved — docked at the right end of
+ * Until v1.2 it was icon-only and it moved: docked at the right end of
  * the files / tunnels / monitor header rows, but floating over the
  * terminal's top-right corner at 42% opacity, which is the view people
  * actually sit in. Three unlabelled icons that fade out and change place
- * are three icons nobody remembers; hence one labelled segmented control
- * that never moves.
+ * are three icons nobody remembers. The rail is always on, always
+ * labelled, and in the same place in all four activities; it costs the
+ * pane width rather than a row, so a terminal keeps every line.
+ *
+ * It folds away to a thin tab for anyone who wants the width back — one
+ * switch for the whole window, remembered across launches.
  */
 
 const ICON: Record<ActivityKind, (size: number) => React.ReactNode> = {
@@ -26,33 +31,56 @@ const ICON: Record<ActivityKind, (size: number) => React.ReactNode> = {
   monitor: (size) => <Activity size={size} />,
 };
 
-export function ActivitySwitcher({ sessionId }: { sessionId: string }) {
+export function PaneActivityRail({ sessionId }: { sessionId: string }) {
   const t = useT();
   const session = useSessions((s) => s.sessions.find((x) => x.id === sessionId));
   const wanted = useSessions((s) => s.activeActivity[sessionId]);
   const hosts = useHostsStore((s) => s.hosts);
   const systemFontSize = useSettingsStore((s) => s.systemFontSize);
+  const collapsed = usePaneRail((s) => s.collapsed);
   const mode = hosts.find((h) => h.id === (session?.host_id ?? ""))?.connection_mode
     ?? "terminal_only";
   const options = activitiesFor(session, mode);
   const current = clampActivity(wanted, options);
   // Same floor as PaneToolbarButton: legible at the slider's minimum.
-  const iconSize = Math.max(13, systemFontSize);
+  const iconSize = Math.max(14, systemFontSize + 1);
 
-  // One activity is no choice — a local shell gets no control at all.
+  // One activity is no choice — a local shell gets no rail at all, and
+  // no handle to unfold one either.
   if (options.length < 2) return null;
 
+  if (collapsed) {
+    return (
+      <button
+        data-pane-activities
+        title={t("Show the activity rail")}
+        aria-label={t("Show the activity rail")}
+        onClick={(e) => { e.stopPropagation(); usePaneRail.getState().toggle(); }}
+        style={{
+          flex: "none", width: 13, border: "none", padding: 0, cursor: "pointer",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          background: "var(--panel-2)", borderLeft: "1px solid var(--border)",
+          color: "var(--text-3)",
+        }}
+        onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = "var(--accent)"; }}
+        onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = "var(--text-3)"; }}
+      >
+        <ChevronLeft size={11} />
+      </button>
+    );
+  }
+
   return (
-    <span
+    <div
       data-pane-activities
       style={{
-        display: "inline-flex", alignItems: "center", gap: 1, flex: "none",
-        padding: 2, borderRadius: 7,
-        background: "var(--panel-1)", border: "1px solid var(--border-hi)",
+        flex: "none", width: 48, display: "flex", flexDirection: "column",
+        alignItems: "center", gap: 2, padding: "6px 0 4px",
+        background: "var(--panel-2)", borderLeft: "1px solid var(--border)",
       }}
     >
       {options.map((o) => (
-        <ActivityButton
+        <RailButton
           key={o.id}
           label={t(o.label)}
           icon={ICON[o.id](iconSize)}
@@ -63,11 +91,25 @@ export function ActivitySwitcher({ sessionId }: { sessionId: string }) {
           }}
         />
       ))}
-    </span>
+      <button
+        title={t("Hide the activity rail")}
+        aria-label={t("Hide the activity rail")}
+        onClick={(e) => { e.stopPropagation(); usePaneRail.getState().toggle(); }}
+        style={{
+          marginTop: "auto", width: 40, height: 20, borderRadius: 6, border: "none",
+          background: "transparent", color: "var(--text-3)", cursor: "pointer",
+          display: "flex", alignItems: "center", justifyContent: "center",
+        }}
+        onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "var(--border)"; }}
+        onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
+      >
+        <ChevronRight size={13} />
+      </button>
+    </div>
   );
 }
 
-function ActivityButton({ label, icon, active, onClick }: {
+function RailButton({ label, icon, active, onClick }: {
   label: string;
   icon: React.ReactNode;
   active: boolean;
@@ -80,11 +122,11 @@ function ActivityButton({ label, icon, active, onClick }: {
       aria-pressed={active}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       style={{
-        display: "inline-flex", alignItems: "center", gap: 5,
-        padding: "4px 9px", borderRadius: 5, border: "none",
-        cursor: "pointer", whiteSpace: "nowrap", lineHeight: 1,
-        fontSize: "calc(var(--font-ui-size) - 1px)",
-        fontWeight: active ? 600 : 400,
+        width: 40, padding: "6px 0 5px", borderRadius: 7, border: "none",
+        display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
+        cursor: "pointer", lineHeight: 1.1,
+        fontSize: "calc(var(--font-ui-size) - 4px)",
+        fontWeight: active ? 700 : 400,
         background: active ? "var(--accent-fade)" : "transparent",
         color: active ? "var(--accent)" : "var(--text-2)",
       }}

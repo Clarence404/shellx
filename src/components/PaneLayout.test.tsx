@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { PaneLayout } from "./PaneLayout";
 import { useSessions } from "../state/sessions";
 import { usePaneDrag } from "../state/paneDrag";
+import { usePaneRail } from "../state/paneRail";
 import * as tree from "../state/paneTree";
 import type { ConnectionInfo } from "../types/connection";
 
@@ -24,42 +25,66 @@ describe("PaneLayout", () => {
       activeActivity: {},
     });
     usePaneDrag.getState().end();
+    localStorage.clear();
+    usePaneRail.setState({ collapsed: false });
   });
   afterEach(cleanup);
 
-  it("gives even a lone pane its header row, with the switcher in it", () => {
+  it("gives a lone pane a rail, and no header row to go with it", () => {
     render(<PaneLayout />);
     expect(document.querySelectorAll("[data-pane-id]")).toHaveLength(1);
     // One pane has nothing to be told apart from and nowhere to pop to,
-    // so no badge and no pop button — but it still says which host it is
-    // and still offers the switcher.
+    // so it gets no header — the rail alone.
     expect(screen.queryByTitle("Remove from layout")).toBeNull();
-    expect(screen.getByText("ubuntu")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Files"));
     expect(useSessions.getState().activeActivity["a"]).toBe("files");
   });
 
-  it("keeps the switcher in the same row whatever the pane is showing", () => {
+  it("keeps the rail in the same place whatever the pane is showing", () => {
     useSessions.setState({ activeActivity: { a: "files" } });
     render(<PaneLayout />);
-    // The whole point of moving it into the pane header: leaving the
-    // terminal must not move it, so the way back is where it always was.
+    // The whole point of the rail: leaving the terminal must not move it,
+    // so the way back is where it always was.
     expect(screen.getByLabelText("Terminal")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Terminal"));
     expect(useSessions.getState().activeActivity["a"]).toBe("terminal");
   });
 
-  it("the header row carries identity on the left and the switcher on the right", () => {
+  it("the rail sits beside the body, so nothing is drawn underneath it", () => {
+    render(<PaneLayout />);
+    const pane = document.querySelector('[data-pane-id="a"]')!;
+    const rail = pane.querySelector("[data-pane-activities]") as HTMLElement;
+    // Siblings in one flex row — an absolutely positioned rail would
+    // cover the right edge of a file listing or a chart.
+    expect(rail.previousElementSibling).toBe(pane.querySelector('[data-surface="a"]')!.parentElement);
+    expect(rail.style.position).not.toBe("absolute");
+  });
+
+  it("the rail folds away to a handle and comes back", () => {
+    render(<PaneLayout />);
+    fireEvent.click(screen.getByLabelText("Hide the activity rail"));
+    expect(screen.queryByLabelText("Files")).toBeNull();
+    // Folded away, but never gone: the handle is what brings it back.
+    fireEvent.click(screen.getByLabelText("Show the activity rail"));
+    expect(screen.getByLabelText("Files")).toBeInTheDocument();
+  });
+
+  it("folding the rail away folds it in every pane at once", () => {
+    useSessions.setState({ layout: tree.splitPane(tree.leaf("a"), "a", "right", "b") });
+    render(<PaneLayout />);
+    expect(screen.getAllByLabelText("Hide the activity rail")).toHaveLength(2);
+    fireEvent.click(screen.getAllByLabelText("Hide the activity rail")[0]);
+    // Chrome that is present on one pane and absent on its neighbour is
+    // worse than either state.
+    expect(screen.getAllByLabelText("Show the activity rail")).toHaveLength(2);
+  });
+
+  it("the header row still carries identity, drag and pop only", () => {
     useSessions.setState({ layout: tree.splitPane(tree.leaf("a"), "a", "right", "b") });
     render(<PaneLayout />);
     const header = screen.getByText("db01").parentElement!;
-    expect(header.querySelectorAll('[aria-label="Files"]')).toHaveLength(1);
+    expect(header.querySelectorAll('[aria-label="Files"]')).toHaveLength(0);
     expect(header.querySelector("[data-pane-pop]")).not.toBeNull();
-    // Identity first, choice second — the switcher comes after the label
-    // in document order, which is what puts it at the right end.
-    const order = [...header.querySelectorAll('span, [data-pane-activities]')];
-    expect(order.indexOf(screen.getByText("db01")))
-      .toBeLessThan(order.indexOf(header.querySelector("[data-pane-activities]")!));
   });
 
   it("switches one pane's activity without touching its neighbour", () => {

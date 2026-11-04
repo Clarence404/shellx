@@ -273,6 +273,8 @@ const zh: Record<string, string> = {
   "Close all": "关闭全部",
   "Duplicate host": "复制主机",
   "Remove from layout": "从布局移出",
+  "Hide the activity rail": "收起活动栏",
+  "Show the activity rail": "展开活动栏",
   "Only one pane": "只有一格",
   "Pane limit": "窗格上限",
   "Same pane": "就是这一格",
