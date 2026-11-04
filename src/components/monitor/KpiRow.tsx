@@ -5,7 +5,7 @@ import {
 } from "./format";
 import { useT } from "../../i18n";
 
-type SubTab = "performance" | "process" | "disk";
+type SubTab = "performance" | "cpu" | "memory" | "network" | "process" | "disk";
 
 interface KpiDef {
   key: string;
@@ -16,6 +16,9 @@ interface KpiDef {
   values: number[];
   color: string;
   badgePct?: number;   // drives the health chip when present
+  /** Colours the sub-line when it is carrying a warning rather than a
+   *  plain figure. */
+  subTone?: "warn";
   jump: SubTab;
 }
 
@@ -36,7 +39,7 @@ export function KpiRow({
 
   const mem = latest.memory;
   const memPct = mem.totalKb ? (mem.usedKb / mem.totalKb) * 100 : 0;
-  const swapPct = mem.swapTotalKb ? (mem.swapUsedKb / mem.swapTotalKb) * 100 : 0;
+  const swapping = latest.paging.swapInPerSec >= 1 || latest.paging.swapOutPerSec >= 1;
   const net = netRate(latest);
   const io = latest.diskIo;
 
@@ -46,28 +49,26 @@ export function KpiRow({
       value: (latest.cpu?.totalPct ?? 0).toFixed(1), unit: "%",
       sub: `${latest.cpu?.corePct.length ?? 0} ${t("cores")}`,
       values: series(snapshots, (s) => s.cpu?.totalPct ?? 0),
-      color: "var(--accent)", badgePct: latest.cpu?.totalPct ?? 0, jump: "performance",
+      color: "var(--accent)", badgePct: latest.cpu?.totalPct ?? 0, jump: "cpu",
     },
     {
       key: "mem", label: t("Memory"),
       value: memPct.toFixed(0), unit: "%",
-      sub: `${fmtKbShort(mem.usedKb)} / ${fmtKbShort(mem.totalKb)}`,
+      sub: swapping
+        // Only while pages are actually moving: swap merely being
+        // occupied is normal and says nothing.
+        ? `swap ↑${Math.round(latest.paging.swapOutPerSec)} ${t("pg/s")}`
+        : `${fmtKbShort(mem.availableKb)} ${t("available")}`,
+      subTone: swapping ? "warn" : undefined,
       values: series(snapshots, (s) => s.memory.totalKb ? (s.memory.usedKb / s.memory.totalKb) * 100 : 0),
-      color: "var(--success)", badgePct: memPct, jump: "performance",
-    },
-    {
-      key: "swap", label: "Swap",
-      value: swapPct.toFixed(0), unit: "%",
-      sub: `${fmtKbShort(mem.swapUsedKb)} / ${fmtKbShort(mem.swapTotalKb)}`,
-      values: series(snapshots, (s) => s.memory.swapTotalKb ? (s.memory.swapUsedKb / s.memory.swapTotalKb) * 100 : 0),
-      color: "var(--text-3)", jump: "performance",
+      color: "var(--success)", badgePct: memPct, jump: "memory",
     },
     {
       key: "net", label: t("Network"),
       value: fmtRateShort(net.rx + net.tx).v, unit: fmtRateShort(net.rx + net.tx).u,
       sub: `↓${fmtRateShort(net.rx).v}${fmtRateShort(net.rx).u} ↑${fmtRateShort(net.tx).v}${fmtRateShort(net.tx).u}`,
       values: series(snapshots, (s) => { const r = netRate(s); return r.rx + r.tx; }),
-      color: "var(--accent)", jump: "performance",
+      color: "var(--accent)", jump: "network",
     },
     {
       key: "disk", label: t("Disk I/O"),
@@ -107,7 +108,11 @@ export function KpiRow({
             }}>
               {d.value}<small style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", marginLeft: 1 }}>{d.unit}</small>
             </div>
-            <div style={{ fontSize: 10, color: "var(--text-3)", fontFamily: "var(--font-mono)" }}>{d.sub}</div>
+            <div style={{
+              fontSize: 10, fontFamily: "var(--font-mono)",
+              color: d.subTone === "warn" ? "var(--warn)" : "var(--text-3)",
+              fontWeight: d.subTone === "warn" ? 700 : 400,
+            }}>{d.sub}</div>
             {health && (
               <span style={{
                 position: "absolute", top: 10, right: 10, fontSize: 9, fontWeight: 600,

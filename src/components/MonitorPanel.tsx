@@ -1,6 +1,6 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { ShieldAlert, Server } from "lucide-react";
-import { useMonitorStore } from "../state/monitor";
+import { useMonitorStore, withinWindow } from "../state/monitor";
 import { onMonitorUnsupported } from "../ipc/monitor";
 import { claimMonitor, releaseMonitor } from "../state/monitorBridge";
 import { useAlerts, alertsFor } from "../state/alerts";
@@ -9,6 +9,9 @@ import { ActivitySwitcher } from "./paneChrome";
 import { KpiRow } from "./monitor/KpiRow";
 import { LoadBand } from "./monitor/LoadBand";
 import { PerformanceTab } from "./monitor/PerformanceTab";
+import { CpuTab } from "./monitor/CpuTab";
+import { MemoryTab } from "./monitor/MemoryTab";
+import { NetworkTab } from "./monitor/NetworkTab";
 import { ProcessTab } from "./monitor/ProcessTab";
 import { DiskTab } from "./monitor/DiskTab";
 import { ContainerTab } from "./monitor/ContainerTab";
@@ -18,10 +21,20 @@ import { useWidthTier, type WidthTier } from "./monitor/useWidth";
 import { TriangleAlert } from "lucide-react";
 import { useT } from "../i18n";
 
-type SubTab = "performance" | "process" | "disk" | "container" | "alerts";
+type SubTab = "performance" | "cpu" | "memory" | "network" | "process" | "disk" | "container" | "alerts";
 
 const INTERVALS = [1, 2, 5, 10, 30] as const;
 type IntervalSecs = typeof INTERVALS[number];
+
+/** How far back the charts look. History is kept for an hour regardless;
+ *  this only chooses how much of it is drawn, so switching is instant and
+ *  costs no extra polling. */
+const WINDOWS = [
+  { secs: 60, label: "1m" },
+  { secs: 300, label: "5m" },
+  { secs: 900, label: "15m" },
+  { secs: 3600, label: "1h" },
+] as const;
 
 
 function HostStrip({ title, system, memory, tier, switcher }: {
@@ -156,7 +169,10 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
   const [subTab, setSubTab] = useState<SubTab>("performance");
   const [unsupported, setUnsupported] = useState(false);
   const [intervalSecs, setIntervalSecs] = useState<IntervalSecs>(2);
-  const snapshots = useMonitorStore((s) => s.snapshots[connectionId]) ?? EMPTY;
+  const [windowSecs, setWindowSecs] = useState<number>(300);
+  const all = useMonitorStore((s) => s.snapshots[connectionId]) ?? EMPTY;
+  // Charts read the window; "latest" is the same sample either way.
+  const snapshots = useMemo(() => withinWindow(all, windowSecs), [all, windowSecs]);
   const latest = snapshots[snapshots.length - 1];
   // The connection's saved name is the title the user recognizes — prefer
   // it over the remote's own hostname.
@@ -221,7 +237,14 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
           background: "var(--panel-1)", borderBottom: "1px solid var(--border)",
           flexShrink: 0, flexWrap: "wrap",
         }}>
-          {([["performance", t("Performance")], ["process", t("Process")], ["disk", t("Disk")]] as [SubTab, string][]).map(([id, label]) => (
+          {([
+            ["performance", t("Overview")],
+            ["cpu", "CPU"],
+            ["memory", t("Memory")],
+            ["disk", t("Disk")],
+            ["network", t("Network")],
+            ["process", t("Process")],
+          ] as [SubTab, string][]).map(([id, label]) => (
             <button key={id} onClick={() => setSubTab(id)} style={{
               padding: "5px 12px", borderRadius: 6, fontSize: 12, cursor: "pointer", border: "none",
               background: subTab === id ? "var(--accent)" : "transparent",
@@ -251,6 +274,18 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
             </button>
           )}
           <div style={{ flex: 1 }} />
+          <span style={{ fontSize: 11, color: "var(--text-3)" }}>{t("Window")}</span>
+          <select
+            value={windowSecs}
+            aria-label={t("Chart window")}
+            onChange={(e) => setWindowSecs(Number(e.target.value))}
+            style={{
+              fontSize: 11, background: "var(--panel-2)", color: "var(--text-2)",
+              border: "1px solid var(--border)", borderRadius: 6, padding: "3px 6px", cursor: "pointer",
+            }}
+          >
+            {WINDOWS.map((w) => <option key={w.secs} value={w.secs}>{w.label}</option>)}
+          </select>
           <span style={{ fontSize: 11, color: "var(--text-3)" }}>{t("Refresh")}</span>
           <select value={intervalSecs} onChange={(e) => setIntervalSecs(Number(e.target.value) as IntervalSecs)} style={{
             fontSize: 11, background: "var(--panel-2)", color: "var(--text-2)",
@@ -267,8 +302,11 @@ export function MonitorPanel({ connectionId }: { connectionId: string }) {
           below it — everything under the load band moves as one. */}
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {waiting && <MonitorWaiting unsupported={unsupported} intervalSecs={intervalSecs} />}
-        {!waiting && <KpiRow snapshots={snapshots} onJump={setSubTab} />}
+        {!waiting && subTab === "performance" && <KpiRow snapshots={snapshots} onJump={setSubTab} />}
         {!waiting && subTab === "performance" && <PerformanceTab snapshots={snapshots} intervalSecs={intervalSecs} />}
+        {!waiting && subTab === "cpu" && <CpuTab snapshots={snapshots} intervalSecs={intervalSecs} />}
+        {!waiting && subTab === "memory" && <MemoryTab snapshots={snapshots} intervalSecs={intervalSecs} />}
+        {!waiting && subTab === "network" && <NetworkTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "process" && <ProcessTab processes={latest?.processes ?? []} />}
         {!waiting && subTab === "disk" && <DiskTab snapshots={snapshots} intervalSecs={intervalSecs} />}
         {!waiting && subTab === "container" && <ContainerTab containers={latest?.containers ?? []} loaded={latest?.containersLoaded ?? false} denied={latest?.system.dockerDenied ?? false} />}

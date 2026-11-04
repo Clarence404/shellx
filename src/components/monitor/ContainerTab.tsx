@@ -98,8 +98,8 @@ export function ContainerTab({ containers, loaded, denied }: { containers: Conta
                 <Th>{t("Container")}</Th>
                 <Th w={narrow ? 90 : 150}>CPU</Th>
                 <Th w={narrow ? 110 : 180}>{t("Memory")}</Th>
-                {!narrow && <Th w={110} right>{t("Network")} ↓↑</Th>}
-                {!narrow && <Th w={110} right>{t("Block I/O")} R/W</Th>}
+                {!narrow && <Th w={110} right>{t("Network")}</Th>}
+                {!narrow && <Th w={110} right>{t("Block I/O")}</Th>}
               </tr>
             </thead>
             <tbody>
@@ -123,8 +123,8 @@ export function ContainerTab({ containers, loaded, denied }: { containers: Conta
                     sub={c.memLimitBytes ? ` / ${fmtBytes(c.memLimitBytes)}` : undefined}
                     textStrong
                   />
-                  {!narrow && <td style={{ ...tdStyle, textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--text-2)" }}>{c.netIo || "—"}</td>}
-                  {!narrow && <td style={{ ...tdStyle, textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--text-2)" }}>{c.blockIo || "—"}</td>}
+                  {!narrow && <PairCell raw={c.netIo} down="↓" up="↑" />}
+                  {!narrow && <PairCell raw={c.blockIo} down="R" up="W" />}
                 </tr>
               ))}
             </tbody>
@@ -136,6 +136,32 @@ export function ContainerTab({ containers, loaded, denied }: { containers: Conta
 }
 
 const tdStyle: React.CSSProperties = { padding: "8px 14px", fontSize: 12, verticalAlign: "middle" };
+
+/** docker stats hands these over as one string, "37.3GB / 283MB", which
+ *  wraps mid-value in a narrow column and leaves no way to tell which
+ *  half is which. Split it and label each line instead. */
+function PairCell({ raw, down, up }: { raw: string; down: string; up: string }) {
+  const [a, b] = (raw ?? "").split("/").map((x) => x.trim());
+  const cell: React.CSSProperties = {
+    ...tdStyle, textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--text-2)",
+    whiteSpace: "nowrap", fontSize: 11,
+  };
+  if (!a) return <td style={cell}>—</td>;
+  return (
+    <td style={cell}>
+      <div style={{ display: "flex", gap: 5, justifyContent: "flex-end" }}>
+        <span style={{ color: "var(--text-3)" }}>{down}</span>
+        <span>{a}</span>
+      </div>
+      {b && (
+        <div style={{ display: "flex", gap: 5, justifyContent: "flex-end" }}>
+          <span style={{ color: "var(--text-3)" }}>{up}</span>
+          <span>{b}</span>
+        </div>
+      )}
+    </td>
+  );
+}
 
 function Th({ children, w, right }: { children: React.ReactNode; w?: number; right?: boolean }) {
   return (

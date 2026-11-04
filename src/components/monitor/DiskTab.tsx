@@ -1,7 +1,8 @@
-import type { MonitorSnapshot, DiskMount } from "../../types/monitor";
+import type { MonitorSnapshot, DiskMount, DeviceIo } from "../../types/monitor";
 import { MetricChart } from "./MetricChart";
 import { fmtRate, healthOf, healthColor, series } from "./format";
 import { useT } from "../../i18n";
+import { PressureBar } from "./PressureBar";
 
 const sectStyle: React.CSSProperties = {
   fontSize: 10, letterSpacing: 0.4, textTransform: "uppercase",
@@ -39,6 +40,18 @@ function FsRow({ d }: { d: DiskMount }) {
       <div style={{ minWidth: 170, textAlign: "right", fontSize: 11, color: "var(--text-2)" }}>
         <b style={{ color: "var(--text-1)", fontFamily: "var(--font-mono)" }}>{gb(d.usedMb)}</b> / {gb(d.sizeMb)}
         · {t("free")} {gb(d.availMb)}
+        {/* Inodes run out on their own schedule: a filesystem full of
+            small files refuses writes while this row still shows space
+            to spare, so it is only worth the pixels once it gets high. */}
+        {d.inodePct != null && d.inodePct >= 75 && (
+          <span
+            title={t("Inode use — writes fail at 100% even with bytes free")}
+            style={{
+              marginLeft: 8, fontWeight: 700,
+              color: d.inodePct >= 90 ? "var(--error)" : "var(--warn)",
+            }}
+          >inode {d.inodePct}%</span>
+        )}
       </div>
     </div>
   );
@@ -52,6 +65,7 @@ export function DiskTab({
 }) {
   const t = useT();
   const latest = snapshots[snapshots.length - 1];
+  const stamps = snapshots.map((s) => s.ts);
   if (!latest) return null;
   const io = latest.diskIo;
 
@@ -70,6 +84,32 @@ export function DiskTab({
         ))}
       </div>
 
+      {latest.pressure && (
+        <>
+          <div style={sectStyle}>{t("I/O pressure")}</div>
+          <div style={{ ...cardStyle, marginBottom: 12, padding: "14px 16px" }}>
+            <PressureBar
+              label={t("Stalled on I/O")}
+              some={latest.pressure.io.someAvg10}
+              some60={latest.pressure.io.someAvg60}
+              full={latest.pressure.io.fullAvg10}
+            />
+            <div style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2, lineHeight: 1.5 }}>
+              {t("Time tasks spent blocked on storage. This is the reading that says a slow disk is actually holding the host up.")}
+            </div>
+          </div>
+        </>
+      )}
+
+      {latest.deviceIo.length > 0 && (
+        <>
+          <div style={sectStyle}>{t("Per device")}</div>
+          <div style={{ ...cardStyle, marginBottom: 12, overflow: "hidden" }}>
+            <DeviceTable devices={latest.deviceIo} />
+          </div>
+        </>
+      )}
+
       <div style={sectStyle}>{t("Disk I/O")}</div>
       <div style={{ ...cardStyle, padding: "14px 16px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 10 }}>
@@ -81,6 +121,7 @@ export function DiskTab({
         <MetricChart
           height={74}
           intervalSecs={intervalSecs}
+          timestamps={stamps}
           format={(v) => fmtRate(v)}
           series={[
             { values: series(snapshots, (s) => s.diskIo.readBytesPerSec), color: "var(--warn)", label: "read" },
@@ -94,6 +135,67 @@ export function DiskTab({
       </div>
     </div>
   );
+}
+
+/** Saturation and latency, the two readings a throughput total hides: a
+ *  device can be pinned at 100% util with a 200 ms wait while the summed
+ *  transfer rate across the host looks like nothing is happening. */
+function DeviceTable({ devices }: { devices: DeviceIo[] }) {
+  const t = useT();
+  const th: React.CSSProperties = {
+    textAlign: "right", fontSize: 10, letterSpacing: 0.3, textTransform: "uppercase",
+    color: "var(--text-3)", fontWeight: 700, padding: "8px 12px", whiteSpace: "nowrap",
+  };
+  const td: React.CSSProperties = {
+    textAlign: "right", fontSize: 11.5, padding: "7px 12px",
+    fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums",
+    borderTop: "1px solid var(--border)", whiteSpace: "nowrap",
+  };
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+      <thead>
+        <tr>
+          <th style={{ ...th, textAlign: "left" }}>{t("Device")}</th>
+          <th style={th} title={t("Share of time with a request in flight")}>%util</th>
+          <th style={th} title={t("Mean request wait, queue time included")}>await</th>
+          <th style={th}>IOPS</th>
+          <th style={th}>{t("Read")}</th>
+          <th style={th}>{t("Write")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {devices.map((d) => (
+          <tr key={d.name}>
+            <td style={{ ...td, textAlign: "left", fontWeight: 600 }}>{d.name}</td>
+            <td style={{ ...td, color: utilColor(d.utilPct), fontWeight: d.utilPct >= 80 ? 700 : 400 }}>
+              {d.utilPct.toFixed(0)}%
+            </td>
+            <td style={{ ...td, color: awaitColor(d.awaitMs), fontWeight: d.awaitMs >= 100 ? 700 : 400 }}>
+              {d.awaitMs < 10 ? d.awaitMs.toFixed(1) : d.awaitMs.toFixed(0)} ms
+            </td>
+            <td style={td}>{Math.round(d.readIops + d.writeIops)}</td>
+            <td style={td}>{fmtRate(d.readBytesPerSec)}</td>
+            <td style={td}>{fmtRate(d.writeBytesPerSec)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** A device past 80% of the interval busy has little headroom left. */
+function utilColor(pct: number): string {
+  if (pct >= 80) return "var(--error)";
+  if (pct >= 50) return "var(--warn)";
+  return "var(--text-1)";
+}
+
+/** Rough bands for spinning rust and SSDs alike: single-digit ms is
+ *  healthy, 100 ms+ means requests are piling up behind the device. */
+function awaitColor(ms: number): string {
+  if (ms >= 100) return "var(--error)";
+  if (ms >= 20) return "var(--warn)";
+  return "var(--text-1)";
 }
 
 function Rate({ k, v, c, tot }: { k: string; v: string; c: string; tot: string }) {

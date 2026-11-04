@@ -16,17 +16,18 @@ function snap(over: {
   return {
     connectionId: CONN,
     ts: 0,
-    cpu: over.cpu === null ? null : { totalPct: over.cpu ?? 10, corePct: Array(cores).fill(over.cpu ?? 10) },
+    cpu: over.cpu === null ? null : { totalPct: over.cpu ?? 10, corePct: Array(cores).fill(over.cpu ?? 10), userPct: 0, systemPct: 0, iowaitPct: 0, stealPct: 0 },
     memory: {
-      totalKb: over.totalKb ?? 1000, usedKb: over.usedKb ?? 100, cachedKb: 0, freeKb: 0,
+      totalKb: over.totalKb ?? 1000, availableKb: 0, usedKb: over.usedKb ?? 100, cachedKb: 0, freeKb: 0,
       swapTotalKb: over.swapTotalKb ?? 0, swapUsedKb: over.swapUsedKb ?? 0,
     },
     network: [],
     processes: [],
     disks: (over.disks ?? [["/", 10]]).map(([target, usePct]) => ({
-      target, sizeMb: 100, usedMb: usePct, availMb: 100 - usePct, usePct,
+      target, sizeMb: 100, usedMb: usePct, availMb: 100 - usePct, usePct, inodePct: null,
     })),
     diskIo: { readBytesPerSec: 0, writeBytesPerSec: 0 },
+    deviceIo: [],
     system: {
       hostname: "h", os: "o", kernel: "k", arch: "a", uptimeSecs: 1, cpuModel: "",
       virt: "", hasDocker: false, dockerDenied: false,
@@ -35,6 +36,8 @@ function snap(over: {
     failedUnits: (over.failed ?? []).map((unit): FailedUnit => ({
       unit, result: "exit-code", exitStatus: "1", since: "", description: "",
     })),
+    pressure: null, paging: { swapInPerSec: 0, swapOutPerSec: 0, majorFaultsPerSec: 0 },
+    tcp: { established: 0, timeWait: 0, closeWait: 0, listen: 0, synRecv: 0, other: 0, retransPct: 0 },
     load: over.load === null ? null : { one: over.load ?? 0.1, five: 0, fifteen: 0 },
     sinceBoot: { netRxTotal: 0, netTxTotal: 0, diskReadTotal: 0, diskWriteTotal: 0, cpuAvgPct: 0 },
   };

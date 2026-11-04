@@ -17,8 +17,23 @@ const POLL_CMD: &str = concat!(
     "echo '---STAT---'; cat /proc/stat; ",
     "echo '---MEM---'; cat /proc/meminfo; ",
     "echo '---NET---'; cat /proc/net/dev; ",
-    "echo '---PS---'; ps -eo pid,pcpu,pmem,comm --sort=-%cpu --no-headers 2>/dev/null | head -50; ",
+    // Every fixed field here is space-free, so the parser can split off
+    // exactly six and keep the rest as the command line. `comm` is not
+    // among them for that reason — a process name may contain spaces.
+    "echo '---PS---'; ps -eo pid=,stat=,pcpu=,pmem=,rss=,etimes=,args= --sort=-%cpu 2>/dev/null | head -60; ",
     "echo '---DF---'; df -Pl 2>/dev/null; ",
+    // Inodes run out independently of bytes: a /var full of tiny files
+    // reports free space right up to the write that fails.
+    "echo '---DFI---'; df -Pil 2>/dev/null; ",
+    // Pressure stall information (kernel 4.20+): the share of time tasks
+    // were blocked waiting for each resource. Says directly what CPU% and
+    // free memory can only hint at. Absent on older kernels.
+    "echo '---PSI---'; for r in cpu memory io; do echo \"@$r\"; cat /proc/pressure/$r 2>/dev/null; done; ",
+    "echo '---VMSTAT---'; grep -E '^(pswpin|pswpout|pgmajfault) ' /proc/vmstat; ",
+    // Counting states server-side keeps a box with 50k sockets from
+    // shipping 50k lines every two seconds.
+    "echo '---SOCK---'; ss -tan 2>/dev/null | awk 'NR>1{print $1}' | sort | uniq -c; ",
+    "echo '---SNMP---'; grep -A1 '^Tcp:' /proc/net/snmp 2>/dev/null; ",
     "echo '---DISKIO---'; cat /proc/diskstats; ",
     "echo '---UPTIME---'; cat /proc/uptime; ",
     "echo '---LOADAVG---'; cat /proc/loadavg; ",
@@ -101,6 +116,9 @@ pub struct MonitorSnapshot {
     pub processes: Vec<ProcessRow>,
     pub disks: Vec<DiskMount>,
     pub disk_io: DiskIo,
+    /// Per-device I/O for this interval, busiest first. Empty on the
+    /// first sample, when there is nothing to diff against.
+    pub device_io: Vec<DeviceIo>,
     pub system: SystemInfo,
     /// Docker containers (empty when docker is absent or not reachable).
     pub containers: Vec<ContainerRow>,
@@ -111,6 +129,10 @@ pub struct MonitorSnapshot {
     pub failed_units: Vec<FailedUnit>,
     /// 1 / 5 / 15-minute load averages — a real look back over the 15 min
     /// before the panel was opened, at no extra cost.
+    /// None on kernels without PSI (pre-4.20).
+    pub pressure: Option<Pressure>,
+    pub paging: Paging,
+    pub tcp: TcpInfo,
     pub load: Option<LoadAvg>,
     /// Cumulative-since-boot figures, derived from the same /proc counters
     /// we already read for the per-second deltas.
@@ -143,12 +165,24 @@ pub struct SinceBoot {
 pub struct CpuInfo {
     pub total_pct: f64,
     pub core_pct: Vec<f64>,
+    /// Where the busy time went, as a share of the whole interval. These
+    /// come from the same /proc/stat ticks `total_pct` is derived from —
+    /// collapsing them into one "busy" number hid the two that matter
+    /// most: iowait (waiting on disk) and steal (the hypervisor took it).
+    pub user_pct: f64,
+    pub system_pct: f64,
+    pub iowait_pct: f64,
+    pub steal_pct: f64,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct MemInfo {
     pub total_kb: u64,
+    /// What a new allocation can actually get: free plus the reclaimable
+    /// part of cache. The number to judge memory pressure by — "free"
+    /// alone looks alarming on any box with a warm page cache.
+    pub available_kb: u64,
     pub used_kb: u64,
     pub cached_kb: u64,
     pub free_kb: u64,
@@ -162,6 +196,13 @@ pub struct NetworkInfo {
     pub iface: String,
     pub rx_bytes_per_sec: u64,
     pub tx_bytes_per_sec: u64,
+    /// Running totals since boot, straight off /proc/net/dev. Counters
+    /// rather than rates: a handful of drops an hour ago still matters,
+    /// and a per-second rate would round it away to zero.
+    pub rx_errors: u64,
+    pub rx_dropped: u64,
+    pub tx_errors: u64,
+    pub tx_dropped: u64,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -171,6 +212,14 @@ pub struct ProcessRow {
     pub cpu_pct: f64,
     pub mem_pct: f64,
     pub name: String,
+    /// ps STAT, first letter only: R running, S sleeping, D in
+    /// uninterruptible I/O — a D process is stuck on the device, which is
+    /// the one state worth spotting by eye.
+    pub state: String,
+    pub rss_kb: u64,
+    pub elapsed_secs: u64,
+    /// Full command line. Two `java` rows are indistinguishable without it.
+    pub cmdline: String,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -181,11 +230,82 @@ pub struct DiskMount {
     pub used_mb: u64,
     pub avail_mb: u64,
     pub use_pct: u32,
+    /// Inode use, which runs out on its own schedule: a filesystem full
+    /// of small files refuses writes while df still reports free space.
+    /// None when the filesystem does not report inodes (btrfs, tmpfs).
+    pub inode_pct: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskIo {
+    pub read_bytes_per_sec: u64,
+    pub write_bytes_per_sec: u64,
+}
+
+/// One block device's activity over the last interval — the three numbers
+/// `iostat` is read for. A host-wide throughput total hides the case that
+/// matters: a device at 100% util with a 200 ms await while the summed
+/// transfer rate looks like nothing at all.
+/// Pressure stall information for one resource: the share of the last
+/// 10 / 60 / 300 seconds in which tasks were blocked on it. `some` counts
+/// any task stalled, `full` counts every runnable task stalled at once —
+/// `full` above zero means the box achieved nothing for that fraction of
+/// the window.
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PressureOne {
+    pub some_avg10: f64,
+    pub some_avg60: f64,
+    pub full_avg10: f64,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Pressure {
+    pub cpu: PressureOne,
+    pub memory: PressureOne,
+    pub io: PressureOne,
+}
+
+/// Paging rates. Swap being *occupied* is normal; swap being *moved* every
+/// second is the box thrashing, and only the rate can tell them apart.
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Paging {
+    pub swap_in_per_sec: f64,
+    pub swap_out_per_sec: f64,
+    /// Faults that had to reach disk.
+    pub major_faults_per_sec: f64,
+}
+
+/// TCP socket counts by state, plus the retransmission rate. A climbing
+/// CLOSE_WAIT is a connection leak in the application; throughput graphs
+/// never show it.
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TcpInfo {
+    pub established: u64,
+    pub time_wait: u64,
+    pub close_wait: u64,
+    pub listen: u64,
+    pub syn_recv: u64,
+    pub other: u64,
+    /// Retransmitted segments as a share of segments sent, this interval.
+    pub retrans_pct: f64,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceIo {
+    pub name: String,
+    /// Share of the interval the device had at least one request in
+    /// flight. Near 100 means saturated.
+    pub util_pct: f64,
+    /// Mean time a request waited, queue time included, in ms.
+    pub await_ms: f64,
+    pub read_iops: f64,
+    pub write_iops: f64,
     pub read_bytes_per_sec: u64,
     pub write_bytes_per_sec: u64,
 }
@@ -256,15 +376,29 @@ impl CpuTicks {
 }
 
 #[derive(Clone, Debug, Default)]
-struct NetRaw { rx: u64, tx: u64 }
+struct NetRaw {
+    rx: u64, tx: u64,
+    rx_errors: u64, rx_dropped: u64, tx_errors: u64, tx_dropped: u64,
+}
 
 #[derive(Clone, Debug, Default)]
 struct DiskIoRaw { read_sectors: u64, write_sectors: u64 }
+
+/// Per-device counters from one /proc/diskstats line, all monotonic.
+#[derive(Clone, Debug, Default)]
+struct DevRaw {
+    reads: u64, read_sectors: u64, read_ms: u64,
+    writes: u64, write_sectors: u64, write_ms: u64,
+    io_ticks: u64,
+}
 
 struct PrevState {
     cpu_ticks: Vec<CpuTicks>,
     net: HashMap<String, NetRaw>,
     disk_io: DiskIoRaw,
+    devs: HashMap<String, DevRaw>,
+    vmstat: VmstatRaw,
+    snmp: SnmpRaw,
     ts: std::time::Instant,
 }
 
@@ -315,7 +449,26 @@ fn cpu_delta(prev: &[CpuTicks], curr: &[CpuTicks]) -> CpuInfo {
         .map(|(p, c)| calc(p, c)).unwrap_or(0.0);
     let core_pct = prev.iter().skip(1).zip(curr.iter().skip(1))
         .map(|(p, c)| calc(p, c)).collect();
-    CpuInfo { total_pct, core_pct }
+    let (user_pct, system_pct, iowait_pct, steal_pct) = prev.first().zip(curr.first())
+        .map(|(p, c)| breakdown(p, c))
+        .unwrap_or((0.0, 0.0, 0.0, 0.0));
+    CpuInfo { total_pct, core_pct, user_pct, system_pct, iowait_pct, steal_pct }
+}
+
+/// Split one interval's ticks into the four shares worth naming, each as a
+/// percentage of the whole interval. `nice` folds into user and the two
+/// interrupt counters fold into system — they are real work by the same
+/// owner, and four bands read better than seven.
+fn breakdown(p: &CpuTicks, c: &CpuTicks) -> (f64, f64, f64, f64) {
+    let dt = c.total().saturating_sub(p.total());
+    if dt == 0 { return (0.0, 0.0, 0.0, 0.0); }
+    let share = |a: u64, b: u64| (b.saturating_sub(a) as f64 / dt as f64 * 100.0).clamp(0.0, 100.0);
+    (
+        share(p.user + p.nice, c.user + c.nice),
+        share(p.system + p.irq + p.softirq, c.system + c.irq + c.softirq),
+        share(p.iowait, c.iowait),
+        share(p.steal, c.steal),
+    )
 }
 
 fn parse_meminfo(section: &str) -> MemInfo {
@@ -335,6 +488,7 @@ fn parse_meminfo(section: &str) -> MemInfo {
     let swap_free  = *map.get("SwapFree").unwrap_or(&0);
     MemInfo {
         total_kb: total,
+        available_kb: available,
         used_kb: total.saturating_sub(available),
         cached_kb: cached,
         free_kb: free,
@@ -351,8 +505,16 @@ fn parse_netdev_raw(section: &str) -> HashMap<String, NetRaw> {
             let iface = line[..colon].trim().to_string();
             let nums: Vec<u64> = line[colon + 1..].split_whitespace()
                 .filter_map(|s| s.parse().ok()).collect();
-            if nums.len() >= 9 {
-                map.insert(iface, NetRaw { rx: nums[0], tx: nums[8] });
+            // /proc/net/dev columns: rx bytes packets errs drop fifo frame
+            // compressed multicast, then tx bytes packets errs drop ...
+            if nums.len() >= 12 {
+                map.insert(iface, NetRaw {
+                    rx: nums[0], tx: nums[8],
+                    rx_errors: nums[2], rx_dropped: nums[3],
+                    tx_errors: nums[10], tx_dropped: nums[11],
+                });
+            } else if nums.len() >= 9 {
+                map.insert(iface, NetRaw { rx: nums[0], tx: nums[8], ..Default::default() });
             }
         }
     }
@@ -371,23 +533,170 @@ fn net_delta(
                 iface: iface.clone(),
                 rx_bytes_per_sec: ((c.rx.saturating_sub(p.rx)) as f64 / elapsed_secs) as u64,
                 tx_bytes_per_sec: ((c.tx.saturating_sub(p.tx)) as f64 / elapsed_secs) as u64,
+                rx_errors: c.rx_errors,
+                rx_dropped: c.rx_dropped,
+                tx_errors: c.tx_errors,
+                tx_dropped: c.tx_dropped,
             })
         }).collect();
     result.sort_by(|a, b| a.iface.cmp(&b.iface));
     result
 }
 
+/// `pid stat pcpu pmem rss etimes args` — six space-free fields then the
+/// command line, which keeps its own spaces.
 fn parse_ps(section: &str) -> Vec<ProcessRow> {
     section.lines()
         .filter(|l| !l.trim().is_empty())
         .filter_map(|l| {
-            let mut p = l.split_whitespace();
-            let pid: u32 = p.next()?.parse().ok()?;
-            let cpu: f64 = p.next()?.parse().ok()?;
-            let mem: f64 = p.next()?.parse().ok()?;
-            let name = p.next()?.to_string();
-            Some(ProcessRow { pid, cpu_pct: cpu, mem_pct: mem, name })
+            let (f, cmdline) = split_fields(l, 6)?;
+            let pid: u32 = f[0].parse().ok()?;
+            let stat = f[1];
+            let cpu: f64 = f[2].parse().ok()?;
+            let mem: f64 = f[3].parse().ok()?;
+            let rss_kb: u64 = f[4].parse().unwrap_or(0);
+            let elapsed_secs: u64 = f[5].parse().unwrap_or(0);
+            let cmdline = cmdline.trim().to_string();
+            Some(ProcessRow {
+                pid,
+                cpu_pct: cpu,
+                mem_pct: mem,
+                name: short_name(&cmdline),
+                // Only the leading letter is the state; the rest are
+                // modifier flags (s session leader, l threaded, + fg).
+                state: stat.chars().next().map(String::from).unwrap_or_default(),
+                rss_kb,
+                elapsed_secs,
+                cmdline,
+            })
         }).collect()
+}
+
+/// Split `n` whitespace-separated fields off the front and return them
+/// with whatever is left. `splitn` cannot do this: ps right-aligns its
+/// columns, and `splitn` treats each space in a run as its own separator,
+/// producing empty fields between them.
+fn split_fields(line: &str, n: usize) -> Option<(Vec<&str>, &str)> {
+    let mut rest = line.trim_start();
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let end = rest.find(char::is_whitespace)?;
+        out.push(&rest[..end]);
+        rest = rest[end..].trim_start();
+    }
+    Some((out, rest))
+}
+
+/// A short label for a row: the executable's basename, or the kernel
+/// thread's bracketed name as-is.
+fn short_name(cmdline: &str) -> String {
+    let first = cmdline.split_whitespace().next().unwrap_or("");
+    if first.starts_with('[') { return first.trim_matches(['[', ']']).to_string(); }
+    first.rsplit('/').next().unwrap_or(first).to_string()
+}
+
+/// `/proc/pressure/<res>` holds a `some` line and, except for cpu, a
+/// `full` line: `some avg10=0.00 avg60=0.00 avg300=0.00 total=0`.
+fn parse_pressure(section: &str) -> Option<Pressure> {
+    let mut out = Pressure::default();
+    let mut seen = false;
+    let mut cur: Option<&str> = None;
+    for line in section.lines() {
+        let line = line.trim();
+        if let Some(res) = line.strip_prefix('@') { cur = Some(res); continue; }
+        let Some(res) = cur else { continue };
+        let kind = line.split_whitespace().next().unwrap_or("");
+        if kind != "some" && kind != "full" { continue; }
+        let field = |name: &str| -> f64 {
+            line.split_whitespace()
+                .find_map(|kv| kv.strip_prefix(name)?.parse::<f64>().ok())
+                .unwrap_or(0.0)
+        };
+        let slot = match res { "cpu" => &mut out.cpu, "memory" => &mut out.memory, "io" => &mut out.io, _ => continue };
+        if kind == "some" {
+            slot.some_avg10 = field("avg10=");
+            slot.some_avg60 = field("avg60=");
+        } else {
+            slot.full_avg10 = field("avg10=");
+        }
+        seen = true;
+    }
+    // A kernel without PSI prints nothing; report absence rather than zeros.
+    seen.then_some(out)
+}
+
+#[derive(Clone, Debug, Default)]
+struct VmstatRaw { pswpin: u64, pswpout: u64, pgmajfault: u64 }
+
+fn parse_vmstat_raw(section: &str) -> VmstatRaw {
+    let mut v = VmstatRaw::default();
+    for line in section.lines() {
+        let mut p = line.split_whitespace();
+        let (Some(k), Some(n)) = (p.next(), p.next()) else { continue };
+        let n: u64 = n.parse().unwrap_or(0);
+        match k {
+            "pswpin" => v.pswpin = n,
+            "pswpout" => v.pswpout = n,
+            "pgmajfault" => v.pgmajfault = n,
+            _ => {}
+        }
+    }
+    v
+}
+
+fn paging_delta(prev: &VmstatRaw, curr: &VmstatRaw, elapsed_secs: f64) -> Paging {
+    if elapsed_secs <= 0.0 { return Paging::default(); }
+    let rate = |a: u64, b: u64| b.saturating_sub(a) as f64 / elapsed_secs;
+    Paging {
+        // Pages are 4 KiB on every platform this runs on.
+        swap_in_per_sec: rate(prev.pswpin, curr.pswpin),
+        swap_out_per_sec: rate(prev.pswpout, curr.pswpout),
+        major_faults_per_sec: rate(prev.pgmajfault, curr.pgmajfault),
+    }
+}
+
+/// `ss -tan | awk | sort | uniq -c` output: a count and a state per line.
+fn parse_sock(section: &str) -> TcpInfo {
+    let mut t = TcpInfo::default();
+    for line in section.lines() {
+        let mut p = line.split_whitespace();
+        let (Some(n), Some(state)) = (p.next(), p.next()) else { continue };
+        let n: u64 = n.parse().unwrap_or(0);
+        match state {
+            "ESTAB" | "ESTABLISHED" => t.established += n,
+            "TIME-WAIT" | "TIME_WAIT" => t.time_wait += n,
+            "CLOSE-WAIT" | "CLOSE_WAIT" => t.close_wait += n,
+            "LISTEN" => t.listen += n,
+            "SYN-RECV" | "SYN_RECV" => t.syn_recv += n,
+            _ => t.other += n,
+        }
+    }
+    t
+}
+
+#[derive(Clone, Debug, Default)]
+struct SnmpRaw { out_segs: u64, retrans_segs: u64 }
+
+/// Two aligned lines: a header of column names, then the values.
+fn parse_snmp_raw(section: &str) -> SnmpRaw {
+    let lines: Vec<&str> = section.lines().filter(|l| l.starts_with("Tcp:")).collect();
+    if lines.len() < 2 { return SnmpRaw::default(); }
+    let keys: Vec<&str> = lines[0].split_whitespace().collect();
+    let vals: Vec<&str> = lines[1].split_whitespace().collect();
+    let get = |name: &str| -> u64 {
+        keys.iter().position(|k| *k == name)
+            .and_then(|i| vals.get(i))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    };
+    SnmpRaw { out_segs: get("OutSegs"), retrans_segs: get("RetransSegs") }
+}
+
+fn retrans_pct(prev: &SnmpRaw, curr: &SnmpRaw) -> f64 {
+    let out = curr.out_segs.saturating_sub(prev.out_segs);
+    if out == 0 { return 0.0; }
+    let re = curr.retrans_segs.saturating_sub(prev.retrans_segs);
+    (re as f64 / out as f64 * 100.0).clamp(0.0, 100.0)
 }
 
 fn parse_size_mb(s: &str) -> u64 {
@@ -416,8 +725,25 @@ fn parse_df(section: &str) -> Vec<DiskMount> {
                 used_mb: parse_size_mb(p[2]),
                 avail_mb: parse_size_mb(p[3]),
                 use_pct,
+                inode_pct: None,
             })
         }).collect()
+}
+
+/// Fold `df -Pi` percentages onto the mounts parsed from `df -P`, matched
+/// by mount point. A filesystem with no inode concept reports "-".
+fn merge_inodes(mounts: &mut [DiskMount], section: &str) {
+    let mut by_target: HashMap<&str, u32> = HashMap::new();
+    for line in section.lines().skip(1) {
+        let p: Vec<&str> = line.split_whitespace().collect();
+        if p.len() < 6 { continue; }
+        if let Ok(pct) = p[4].trim_end_matches('%').parse::<u32>() {
+            by_target.insert(p[5], pct);
+        }
+    }
+    for m in mounts.iter_mut() {
+        m.inode_pct = by_target.get(m.target.as_str()).copied();
+    }
 }
 
 fn is_whole_disk(name: &str) -> bool {
@@ -442,6 +768,66 @@ fn parse_diskstats_raw(section: &str) -> DiskIoRaw {
         wr += p[9].parse::<u64>().unwrap_or(0);   // wr_sectors
     }
     DiskIoRaw { read_sectors: rd, write_sectors: wr }
+}
+
+/// Per-device counters, keyed by device name. Field numbers follow
+/// Documentation/admin-guide/iostats.rst: 3 reads, 5 read sectors,
+/// 6 ms reading, 7 writes, 9 write sectors, 10 ms writing, 12 io_ticks
+/// (1-based), which is why the indices below are one lower.
+fn parse_devstats_raw(section: &str) -> HashMap<String, DevRaw> {
+    let mut map = HashMap::new();
+    for line in section.lines() {
+        let p: Vec<&str> = line.split_whitespace().collect();
+        if p.len() < 13 { continue; }
+        if !is_whole_disk(p[2]) { continue; }
+        let n = |i: usize| p[i].parse::<u64>().unwrap_or(0);
+        map.insert(p[2].to_string(), DevRaw {
+            reads: n(3), read_sectors: n(5), read_ms: n(6),
+            writes: n(7), write_sectors: n(9), write_ms: n(10),
+            io_ticks: n(12),
+        });
+    }
+    map
+}
+
+/// Turn two sets of counters into per-device rates. Devices that did
+/// nothing at all are dropped: a dozen idle loop devices would bury the
+/// one that is busy.
+fn devstats_delta(
+    prev: &HashMap<String, DevRaw>,
+    curr: &HashMap<String, DevRaw>,
+    elapsed_secs: f64,
+) -> Vec<DeviceIo> {
+    if elapsed_secs <= 0.0 { return Vec::new(); }
+    let mut out: Vec<DeviceIo> = curr.iter()
+        .filter_map(|(name, c)| {
+            let p = prev.get(name)?;
+            let reads = c.reads.saturating_sub(p.reads);
+            let writes = c.writes.saturating_sub(p.writes);
+            let rd_sec = c.read_sectors.saturating_sub(p.read_sectors);
+            let wr_sec = c.write_sectors.saturating_sub(p.write_sectors);
+            let busy_ms = c.io_ticks.saturating_sub(p.io_ticks) as f64;
+            let ios = reads + writes;
+            // Mean wait across both directions; undefined with no I/O, so
+            // report zero rather than a division by zero.
+            let await_ms = if ios == 0 { 0.0 } else {
+                (c.read_ms.saturating_sub(p.read_ms) + c.write_ms.saturating_sub(p.write_ms)) as f64
+                    / ios as f64
+            };
+            if ios == 0 && busy_ms == 0.0 { return None; }
+            Some(DeviceIo {
+                name: name.clone(),
+                util_pct: (busy_ms / (elapsed_secs * 1000.0) * 100.0).clamp(0.0, 100.0),
+                await_ms,
+                read_iops: reads as f64 / elapsed_secs,
+                write_iops: writes as f64 / elapsed_secs,
+                read_bytes_per_sec: ((rd_sec as f64 * 512.0) / elapsed_secs) as u64,
+                write_bytes_per_sec: ((wr_sec as f64 * 512.0) / elapsed_secs) as u64,
+            })
+        }).collect();
+    // Busiest first: the device in trouble should not need scrolling to.
+    out.sort_by(|a, b| b.util_pct.partial_cmp(&a.util_pct).unwrap_or(std::cmp::Ordering::Equal));
+    out
 }
 
 fn diskio_delta(prev: &DiskIoRaw, curr: &DiskIoRaw, elapsed_secs: f64) -> DiskIo {
@@ -708,6 +1094,9 @@ async fn run_monitor(conn_id: String, handle: RusshHandle, app: AppHandle, inter
         let curr_cpu   = parse_cpu_ticks(extract_section(&output, "STAT"));
         let curr_net   = parse_netdev_raw(extract_section(&output, "NET"));
         let curr_disk  = parse_diskstats_raw(extract_section(&output, "DISKIO"));
+        let curr_devs  = parse_devstats_raw(extract_section(&output, "DISKIO"));
+        let curr_vm    = parse_vmstat_raw(extract_section(&output, "VMSTAT"));
+        let curr_snmp  = parse_snmp_raw(extract_section(&output, "SNMP"));
 
         // Since-boot figures from the same cumulative counters. Net excludes
         // loopback; disk sectors are the conventional 512 bytes.
@@ -729,16 +1118,24 @@ async fn run_monitor(conn_id: String, handle: RusshHandle, app: AppHandle, inter
         };
         let load = parse_loadavg(extract_section(&output, "LOADAVG"));
 
-        let (cpu, network, disk_io) = if let Some(ref p) = prev {
+        let (cpu, network, disk_io, device_io, paging, retrans) = if let Some(ref p) = prev {
             let elapsed = now.duration_since(p.ts).as_secs_f64().max(0.001);
             (
                 Some(cpu_delta(&p.cpu_ticks, &curr_cpu)),
                 net_delta(&p.net, &curr_net, elapsed),
                 diskio_delta(&p.disk_io, &curr_disk, elapsed),
+                devstats_delta(&p.devs, &curr_devs, elapsed),
+                paging_delta(&p.vmstat, &curr_vm, elapsed),
+                retrans_pct(&p.snmp, &curr_snmp),
             )
         } else {
-            (None, vec![], DiskIo::default())
+            (None, vec![], DiskIo::default(), Vec::new(), Paging::default(), 0.0)
         };
+
+        let mut tcp = parse_sock(extract_section(&output, "SOCK"));
+        tcp.retrans_pct = retrans;
+        let mut disks = parse_df(extract_section(&output, "DF"));
+        merge_inodes(&mut disks, extract_section(&output, "DFI"));
 
         let snapshot = MonitorSnapshot {
             connection_id: conn_id.clone(),
@@ -747,8 +1144,9 @@ async fn run_monitor(conn_id: String, handle: RusshHandle, app: AppHandle, inter
             memory:    parse_meminfo(extract_section(&output, "MEM")),
             network,
             processes: parse_ps(extract_section(&output, "PS")),
-            disks:     parse_df(extract_section(&output, "DF")),
+            disks,
             disk_io,
+            device_io,
             system:    SystemInfo {
                 hostname:    hostname.clone(),
                 os:          os.clone(),
@@ -765,6 +1163,9 @@ async fn run_monitor(conn_id: String, handle: RusshHandle, app: AppHandle, inter
             } else { Vec::new() },
             containers_loaded: !docker_mode.pollable() || docker_ready.load(std::sync::atomic::Ordering::Relaxed),
             failed_units: parse_failed_units(extract_section(&output, "FAILED")),
+            pressure: parse_pressure(extract_section(&output, "PSI")),
+            paging,
+            tcp,
             load,
             since_boot,
         };
@@ -773,10 +1174,269 @@ async fn run_monitor(conn_id: String, handle: RusshHandle, app: AppHandle, inter
             cpu_ticks: curr_cpu,
             net: curr_net,
             disk_io: curr_disk,
+            devs: curr_devs,
+            vmstat: curr_vm,
+            snmp: curr_snmp,
             ts: now,
         });
 
         let _ = app.emit(EV_SNAPSHOT, &snapshot);
         sleep(interval).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ticks(user: u64, nice: u64, system: u64, idle: u64, iowait: u64, irq: u64, softirq: u64, steal: u64) -> CpuTicks {
+        CpuTicks { user, nice, system, idle, iowait, irq, softirq, steal }
+    }
+
+    /// A box that looks idle by "busy %" but is spending a fifth of its
+    /// time waiting on disk — the case a single number cannot express.
+    #[test]
+    fn cpu_breakdown_separates_waiting_from_working() {
+        let p = ticks(0, 0, 0, 0, 0, 0, 0, 0);
+        let c = ticks(10, 0, 5, 60, 20, 0, 0, 5);
+        let (user, system, iowait, steal) = breakdown(&p, &c);
+        assert_eq!(user, 10.0);
+        assert_eq!(system, 5.0);
+        assert_eq!(iowait, 20.0);
+        assert_eq!(steal, 5.0);
+    }
+
+    #[test]
+    fn cpu_breakdown_folds_nice_into_user_and_interrupts_into_system() {
+        let p = ticks(0, 0, 0, 0, 0, 0, 0, 0);
+        let c = ticks(10, 10, 5, 70, 0, 3, 2, 0);
+        let (user, system, _, _) = breakdown(&p, &c);
+        assert_eq!(user, 20.0, "user + nice");
+        assert_eq!(system, 10.0, "system + irq + softirq");
+    }
+
+    #[test]
+    fn cpu_breakdown_of_a_standstill_is_all_zero() {
+        let p = ticks(5, 0, 5, 90, 0, 0, 0, 0);
+        assert_eq!(breakdown(&p, &p), (0.0, 0.0, 0.0, 0.0));
+    }
+
+    /// major minor name reads rd_merged rd_sectors rd_ms writes wr_merged
+    /// wr_sectors wr_ms in_flight io_ticks weighted
+    fn diskstat(name: &str, reads: u64, rd_sec: u64, rd_ms: u64, writes: u64, wr_sec: u64, wr_ms: u64, io_ticks: u64) -> String {
+        format!("   8       0 {name} {reads} 0 {rd_sec} {rd_ms} {writes} 0 {wr_sec} {wr_ms} 0 {io_ticks} 0")
+    }
+
+    #[test]
+    fn device_io_reports_utilisation_await_and_iops() {
+        let prev = parse_devstats_raw(&diskstat("sda", 0, 0, 0, 0, 0, 0, 0));
+        // Over 2s: 100 reads + 100 writes, 400ms of total wait, device
+        // busy for 1.8s of the 2s.
+        let curr = parse_devstats_raw(&diskstat("sda", 100, 800, 150, 100, 800, 250, 1800));
+        let devs = devstats_delta(&prev, &curr, 2.0);
+        assert_eq!(devs.len(), 1);
+        let d = &devs[0];
+        assert_eq!(d.name, "sda");
+        assert_eq!(d.util_pct, 90.0, "1.8s busy out of 2s");
+        assert_eq!(d.await_ms, 2.0, "400ms over 200 requests");
+        assert_eq!(d.read_iops, 50.0);
+        assert_eq!(d.write_iops, 50.0);
+        assert_eq!(d.read_bytes_per_sec, 800 * 512 / 2);
+    }
+
+    #[test]
+    fn a_saturated_device_cannot_report_over_a_hundred_percent() {
+        let prev = parse_devstats_raw(&diskstat("sda", 0, 0, 0, 0, 0, 0, 0));
+        // io_ticks can outrun wall time on a multi-queue device.
+        let curr = parse_devstats_raw(&diskstat("sda", 10, 0, 0, 0, 0, 0, 5000));
+        assert_eq!(devstats_delta(&prev, &curr, 2.0)[0].util_pct, 100.0);
+    }
+
+    #[test]
+    fn an_idle_device_is_left_out_rather_than_listed_at_zero() {
+        let line = diskstat("sdb", 7, 1, 1, 7, 1, 1, 9);
+        let same = parse_devstats_raw(&line);
+        assert!(devstats_delta(&same, &same, 2.0).is_empty());
+    }
+
+    #[test]
+    fn busiest_device_comes_first() {
+        let z = format!("{}\n{}", diskstat("sda", 0, 0, 0, 0, 0, 0, 0), diskstat("vda", 0, 0, 0, 0, 0, 0, 0));
+        let later = format!("{}\n{}", diskstat("sda", 10, 0, 0, 0, 0, 0, 200), diskstat("vda", 10, 0, 0, 0, 0, 0, 1900));
+        let devs = devstats_delta(&parse_devstats_raw(&z), &parse_devstats_raw(&later), 2.0);
+        assert_eq!(devs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["vda", "sda"]);
+    }
+
+    #[test]
+    fn partitions_and_loop_devices_stay_out_of_the_device_list() {
+        let s = [diskstat("sda", 10, 0, 0, 0, 0, 0, 100),
+                 diskstat("sda1", 10, 0, 0, 0, 0, 0, 100),
+                 diskstat("loop0", 10, 0, 0, 0, 0, 0, 100)].join("\n");
+        let raw = parse_devstats_raw(&s);
+        assert_eq!(raw.keys().collect::<Vec<_>>(), ["sda"]);
+    }
+
+    #[test]
+    fn a_request_free_interval_has_no_average_wait_to_report() {
+        let prev = parse_devstats_raw(&diskstat("sda", 5, 0, 0, 5, 0, 0, 100));
+        // Busy (io_ticks moved) but nothing completed: no division by zero.
+        let curr = parse_devstats_raw(&diskstat("sda", 5, 0, 0, 5, 0, 0, 300));
+        let d = &devstats_delta(&prev, &curr, 2.0)[0];
+        assert_eq!(d.await_ms, 0.0);
+        assert_eq!(d.util_pct, 10.0);
+    }
+
+    #[test]
+    fn network_errors_and_drops_come_off_the_same_line() {
+        // iface: rx_bytes packets errs drop fifo frame compressed multicast
+        //        tx_bytes packets errs drop ...
+        let section = "Inter-|   Receive\n face |bytes\n  eth0: 1000 10 3 7 0 0 0 0 2000 20 1 4 0 0 0 0";
+        let raw = parse_netdev_raw(section);
+        let e = raw.get("eth0").expect("eth0 parsed");
+        assert_eq!((e.rx, e.tx), (1000, 2000));
+        assert_eq!((e.rx_errors, e.rx_dropped), (3, 7));
+        assert_eq!((e.tx_errors, e.tx_dropped), (1, 4));
+    }
+
+    #[test]
+    fn counters_survive_into_the_reported_interface() {
+        let section = "a\nb\n  eth0: 1000 10 3 7 0 0 0 0 2000 20 1 4 0 0 0 0";
+        let prev = parse_netdev_raw("a\nb\n  eth0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0");
+        let info = net_delta(&prev, &parse_netdev_raw(section), 2.0);
+        assert_eq!(info[0].rx_dropped, 7);
+        assert_eq!(info[0].rx_bytes_per_sec, 500);
+    }
+
+    #[test]
+    fn pressure_reads_both_lines_for_each_resource() {
+        let section = "@cpu
+some avg10=1.50 avg60=0.80 avg300=0.20 total=123
+@memory
+some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+@io
+some avg10=31.70 avg60=18.40 avg300=5.10 total=99
+full avg10=12.30 avg60=6.00 avg300=1.00 total=50";
+        let p = parse_pressure(section).expect("PSI present");
+        assert_eq!(p.cpu.some_avg10, 1.50);
+        assert_eq!(p.cpu.some_avg60, 0.80);
+        assert_eq!(p.io.some_avg10, 31.70);
+        assert_eq!(p.io.full_avg10, 12.30, "full is the share where nothing ran at all");
+        assert_eq!(p.memory.some_avg10, 0.0);
+    }
+
+    #[test]
+    fn a_kernel_without_psi_reports_absence_not_zeroes() {
+        // The shell loop still prints the @markers; the cats produce nothing.
+        assert!(parse_pressure("@cpu
+@memory
+@io").is_none());
+        assert!(parse_pressure("").is_none());
+    }
+
+    #[test]
+    fn paging_turns_counters_into_rates() {
+        let prev = parse_vmstat_raw("pswpin 100
+pswpout 200
+pgmajfault 50");
+        let curr = parse_vmstat_raw("pswpin 100
+pswpout 600
+pgmajfault 70");
+        let p = paging_delta(&prev, &curr, 2.0);
+        assert_eq!(p.swap_in_per_sec, 0.0, "occupied swap is not moving swap");
+        assert_eq!(p.swap_out_per_sec, 200.0);
+        assert_eq!(p.major_faults_per_sec, 10.0);
+    }
+
+    #[test]
+    fn socket_states_are_counted_by_name() {
+        let section = "    142 ESTAB
+   1204 TIME-WAIT
+    317 CLOSE-WAIT
+     24 LISTEN
+      3 FIN-WAIT-1";
+        let t = parse_sock(section);
+        assert_eq!(t.established, 142);
+        assert_eq!(t.time_wait, 1204);
+        assert_eq!(t.close_wait, 317, "the one that means a connection leak");
+        assert_eq!(t.listen, 24);
+        assert_eq!(t.other, 3, "states without their own column still count");
+    }
+
+    #[test]
+    fn a_host_without_ss_reports_no_sockets_rather_than_failing() {
+        assert_eq!(parse_sock("").established, 0);
+    }
+
+    #[test]
+    fn retransmission_is_a_share_of_what_was_sent() {
+        let prev = parse_snmp_raw("Tcp: RtoAlgorithm OutSegs RetransSegs
+Tcp: 1 1000 10");
+        let curr = parse_snmp_raw("Tcp: RtoAlgorithm OutSegs RetransSegs
+Tcp: 1 2000 18");
+        // 8 retransmits out of 1000 new segments.
+        assert!((retrans_pct(&prev, &curr) - 0.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_silent_interval_has_no_retransmission_rate() {
+        let same = parse_snmp_raw("Tcp: OutSegs RetransSegs
+Tcp: 1000 10");
+        assert_eq!(retrans_pct(&same, &same), 0.0);
+    }
+
+    #[test]
+    fn inode_use_is_matched_to_its_mount() {
+        let mut mounts = parse_df("Filesystem 1024-blocks Used Available Capacity Mounted on
+/dev/sda1 100000 52000 48000 52% /
+/dev/sdb1 40000 24000 16000 61% /var");
+        merge_inodes(&mut mounts, "Filesystem Inodes IUsed IFree IUse% Mounted on
+/dev/sda1 1000 140 860 14% /
+/dev/sdb1 1000 970 30 97% /var");
+        assert_eq!(mounts[0].inode_pct, Some(14));
+        // Plenty of bytes left, almost no inodes — the write still fails.
+        assert_eq!(mounts[1].use_pct, 61);
+        assert_eq!(mounts[1].inode_pct, Some(97));
+    }
+
+    #[test]
+    fn a_filesystem_without_inodes_reports_none() {
+        let mut mounts = parse_df("H
+tmpfs 1000 100 900 10% /run");
+        merge_inodes(&mut mounts, "H
+tmpfs - - - - /run");
+        assert_eq!(mounts[0].inode_pct, None);
+    }
+
+    #[test]
+    fn processes_keep_their_whole_command_line() {
+        let section = "  1842 Dsl 18.2  1.4 1468320 8040 /usr/bin/java -Xmx1g -jar /opt/app/api.jar";
+        let rows = parse_ps(section);
+        assert_eq!(rows.len(), 1);
+        let r = &rows[0];
+        assert_eq!(r.pid, 1842);
+        assert_eq!(r.state, "D", "only the leading letter; sl are modifiers");
+        assert_eq!(r.cpu_pct, 18.2);
+        assert_eq!(r.rss_kb, 1_468_320);
+        assert_eq!(r.elapsed_secs, 8040);
+        assert_eq!(r.name, "java");
+        assert_eq!(r.cmdline, "/usr/bin/java -Xmx1g -jar /opt/app/api.jar",
+            "two java processes are only distinguishable by this");
+    }
+
+    #[test]
+    fn a_kernel_thread_keeps_its_bracketed_name() {
+        let rows = parse_ps("   12 S 0.0 0.0 0 9000 [kworker/0:1-events]");
+        assert_eq!(rows[0].name, "kworker/0:1-events");
+    }
+
+    #[test]
+    fn memory_reports_what_is_actually_available() {
+        let section = "MemTotal: 8000 kB\nMemFree: 500 kB\nMemAvailable: 5400 kB\nCached: 4100 kB\nSwapTotal: 4000 kB\nSwapFree: 2400 kB";
+        let m = parse_meminfo(section);
+        assert_eq!(m.total_kb, 8000);
+        assert_eq!(m.available_kb, 5400, "not the 500 kB of free");
+        assert_eq!(m.used_kb, 2600, "total minus available");
+        assert_eq!(m.swap_used_kb, 1600);
     }
 }
