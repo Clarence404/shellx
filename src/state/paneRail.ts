@@ -13,10 +13,13 @@ import { useSettingsStore } from "./settings";
  */
 
 const KEY = "shellx.paneRailCollapsed";
-/** Set once the "here is how to get it back" toast has been shown. The
- *  rail folds to nothing, so the first fold must say where the way back
- *  is; every fold after that would be nagging. */
-const HINT_KEY = "shellx.paneRailHintSeen";
+/** Set once someone has pressed "Got it" on the fold hint.
+ *
+ *  Deliberately not the older `…HintSeen`: that one recorded that the
+ *  toast had been *displayed*, which is a different claim and not one
+ *  worth inheriting — anyone carrying it never actually acknowledged
+ *  anything. */
+const HINT_KEY = "shellx.paneRailHintAck";
 
 export function loadCollapsed(): boolean {
   try {

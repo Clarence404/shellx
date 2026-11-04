@@ -78,7 +78,7 @@ describe("folding away to nothing", () => {
   it("an acknowledgement outlives the window", () => {
     acknowledgeFoldHint();
     expect(foldHintAcknowledged()).toBe(true);
-    expect(localStorage.getItem("shellx.paneRailHintSeen")).toBe("1");
+    expect(localStorage.getItem("shellx.paneRailHintAck")).toBe("1");
   });
 
   it("with no storage it asks again rather than going quiet", () => {
