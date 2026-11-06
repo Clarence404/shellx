@@ -2,8 +2,8 @@ import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { FileBrowserView } from "./FileBrowserView";
 
-vi.mock("../state/files", () => ({
-  useFilesStore: (selector: any) => selector({
+vi.mock("../state/files", () => {
+  const state = {
     perConnection: {
       "c1": {
         cwd: "/home/chen",
@@ -18,8 +18,12 @@ vi.mock("../state/files", () => ({
     select: vi.fn(),
     clearSelection: vi.fn(),
     clear: vi.fn(),
-  }),
-}));
+  };
+  const useFilesStore: any = (selector: any) => selector(state);
+  // The view reads the store imperatively to decide where to open.
+  useFilesStore.getState = () => state;
+  return { useFilesStore };
+});
 
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
   getCurrentWebviewWindow: () => ({

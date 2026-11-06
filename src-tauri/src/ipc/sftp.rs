@@ -265,3 +265,28 @@ pub async fn sftp_realpath(
         e
     })
 }
+
+#[derive(Deserialize)]
+pub struct ShellCwdArgs {
+    pub conn_id: ConnectionId,
+}
+
+/// Where the session's interactive shell currently is.
+///
+/// `None` whenever it cannot be known — a host without `/proc`, a probe
+/// that matched nothing, a directory since unlinked. The file browser
+/// treats that as "stay where you are", so this must not fail the call
+/// for what is only a missing convenience.
+#[tauri::command]
+pub async fn shell_cwd(
+    args: ShellCwdArgs,
+    mgr: State<'_, SessionManager>,
+) -> Result<Option<String>> {
+    let cwd = crate::session::shell_cwd::session_shell_cwd(&mgr, args.conn_id).await?;
+    crate::log_debug!(
+        SFTP, "shell cwd probe",
+        "session": args.conn_id.to_string(),
+        "cwd": cwd.clone().unwrap_or_else(|| "-".into()),
+    );
+    Ok(cwd)
+}

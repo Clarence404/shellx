@@ -27,3 +27,9 @@ export const sftpMkdir = (conn_id: string, path: string) =>
 
 export const sftpRealpath = (conn_id: string, path: string) =>
   invoke<string>("sftp_realpath", { args: { conn_id, path } });
+
+/** Where the session's interactive shell is right now, or null when it
+ *  cannot be known — a host without /proc, or a probe that found
+ *  nothing. Never throws for that: not knowing is not an error. */
+export const shellCwd = (conn_id: string) =>
+  invoke<string | null>("shell_cwd", { args: { conn_id } });

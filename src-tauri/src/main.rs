@@ -161,6 +161,7 @@ fn main() {
             ipc::sftp::sftp_remove_dir_recursive,
             ipc::sftp::sftp_mkdir,
             ipc::sftp::sftp_realpath,
+            ipc::sftp::shell_cwd,
             ipc::transfer::sftp_upload,
             ipc::transfer::sftp_download,
             ipc::transfer::sftp_upload_dir,

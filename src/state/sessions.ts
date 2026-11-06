@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useFollowTerminal } from "./followTerminal";
 import type { ActivityKind, ConnectionId, ConnectionInfo } from "../types/connection";
 import type { TunnelStatus } from "../types/tunnel";
 import * as tree from "./paneTree";
@@ -125,7 +126,10 @@ export const useSessions = create<SessionsState>((set, get) => ({
         drawerCollapsed: true,
       };
     }),
-  removeSession: (id) =>
+  removeSession: (id) => {
+    // Per-session UI state that outlives its session is state nobody
+    // can ever reach again.
+    useFollowTerminal.getState().forget(id);
     set((st) => {
       const remaining = st.sessions.filter((x) => x.id !== id);
       const nextActive =
@@ -141,7 +145,8 @@ export const useSessions = create<SessionsState>((set, get) => ({
         ? shown[0] ?? null
         : nextActive;
       return { sessions: remaining, activeId, activeActivity: restActivity, layout };
-    }),
+    });
+  },
   setActive: (id) =>
     set((st) => {
       // With a split up, focusing a session that isn't on screen puts it
