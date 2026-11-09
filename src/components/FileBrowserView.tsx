@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw, Upload, FolderPlus } from "lucide-react";
+import { RefreshCw, Upload, FolderPlus, Link2, Link2Off } from "lucide-react";
 import { PaneToolbarButton } from "./PaneToolbarButton";
 import { activityMenuItems } from "./paneChrome";
 import { useT } from "../i18n";
@@ -8,7 +8,9 @@ import { buildFolderMenuItems, type FolderMenuHandlers } from "./FileRow";
 import { open as openDialog, save as saveDialog, confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useFilesStore } from "../state/files";
-import { sftpMkdir, sftpRename, sftpRemoveFile, sftpRemoveDir, sftpRealpath } from "../ipc/sftp";
+import { useFollowTerminal } from "../state/followTerminal";
+import { useSessions } from "../state/sessions";
+import { sftpMkdir, sftpRename, sftpRemoveFile, sftpRemoveDir, sftpRealpath, shellCwd } from "../ipc/sftp";
 import { sftpUpload, sftpDownload, sftpUploadDir, sftpDownloadDir, newGesture } from "../ipc/transfers";
 import { localIsDir } from "../ipc/local";
 import { PathBreadcrumb } from "./PathBreadcrumb";
@@ -31,6 +33,10 @@ const EMPTY_LISTING = { cwd: "/", entries: [], loading: true, error: null } as c
 
 export function FileBrowserView({ connectionId }: Props) {
   const t = useT();
+  // The pane keeps this view mounted and merely hides it, so "switched
+  // to Files" is a change in the session's activity, not a mount.
+  const visible = useSessions((s) => s.activeActivity[connectionId]) === "files";
+  const following = useFollowTerminal((s) => !s.off[connectionId]);
   // The rows cover the whole pane, so the same block has to hang off
   // both them and the background — a right-click that lands on a file
   // must still offer the way out to the monitor or the terminal.
@@ -66,22 +72,38 @@ export function FileBrowserView({ connectionId }: Props) {
   // the breadcrumb, goUp, and joinPath all speak in absolute paths from the
   // start. Without this, the breadcrumb renders "." as target "/." and clicking
   // it jumps to root — the reported bug.
+  // Where the listing opens. Two reasons to run: this session has never
+  // listed anything (resolve home, as it always has — eagerly, so the
+  // first switch has something to show), or the pane just came into
+  // view with the pin released, which is the moment to catch up with
+  // wherever the shell has walked to.
+  //
+  // The store is read imperatively rather than depended on: this must
+  // not fire again for every listing a click brings back.
   useEffect(() => {
-    // Guard on the raw store entry, not on `state`: `state` is aliased to
-    // EMPTY_LISTING and is therefore always truthy — guarding on it means
-    // this effect never runs and the pane loads nothing, forever.
-    if (listing) return;
+    const first = !useFilesStore.getState().perConnection[connectionId];
+    const follow = visible && following;
+    if (!first && !follow) return;
     let cancelled = false;
     (async () => {
-      try {
-        const home = await sftpRealpath(connectionId, ".");
-        if (!cancelled) void loadDir(connectionId, home);
-      } catch {
-        if (!cancelled) void loadDir(connectionId, "/");
+      // Probing costs a channel on the far side, so only when someone
+      // is actually looking at the result.
+      let target: string | null = follow
+        ? await shellCwd(connectionId).catch(() => null)
+        : null;
+      if (cancelled) return;
+      // Only the very first listing needs somewhere to start; after
+      // that, a probe that found nothing means stay where you are.
+      if (!target && first) {
+        target = await sftpRealpath(connectionId, ".").catch(() => "/");
       }
+      if (cancelled || !target) return;
+      const now = useFilesStore.getState().perConnection[connectionId];
+      if (now && now.cwd === target) return;
+      void loadDir(connectionId, target);
     })();
     return () => { cancelled = true; };
-  }, [connectionId, listing, loadDir]);
+  }, [visible, following, connectionId, loadDir]);
 
   // Native Tauri drag-drop listener (scoped to this component's lifetime).
   // `cancelled` guards against the async registration race: onDragDropEvent
@@ -236,21 +258,36 @@ export function FileBrowserView({ connectionId }: Props) {
         borderBottom: "1px solid var(--border)",
         display: "flex", alignItems: "center", gap: 8,
       }}>
+        <button
+          title={following ? t("Following the terminal's directory") : t("Pinned — not following the terminal")}
+          aria-label={t("Follow the terminal's directory")}
+          aria-pressed={following}
+          onClick={() => useFollowTerminal.getState().toggle(connectionId)}
+          style={{
+            flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
+            width: 24, height: 24, borderRadius: 6, border: "none", cursor: "pointer",
+            background: following ? "var(--accent-fade)" : "transparent",
+            color: following ? "var(--accent)" : "var(--text-3)",
+          }}
+        >
+          {following ? <Link2 size={14} /> : <Link2Off size={14} />}
+        </button>
+        <span style={{ width: 1, height: 14, background: "var(--border-hi)", flex: "none" }} />
         <PathBreadcrumb path={state.cwd} onNavigate={(p) => loadDir(connectionId, p)} />
         {/* gap:0 — the buttons' own padding is the spacing; the
             toolbar's gap made the cluster look unrelated. */}
         <div style={{ display: "flex", alignItems: "center" }}>
           <PaneToolbarButton
-            title="New folder"
+            title={t("New folder")}
             onClick={() => setCreatingFolder(true)}>
             {(size) => <FolderPlus size={size} />}
           </PaneToolbarButton>
-          <PaneToolbarButton title="Refresh"
+          <PaneToolbarButton title={t("Refresh")}
             onClick={() => loadDir(connectionId, state.cwd)}>
             {(size) => <RefreshCw size={size} />}
           </PaneToolbarButton>
           <PaneToolbarButton
-            title="Upload"
+            title={t("Upload")}
             onClick={handleUploadClick}>
             {(size) => <Upload size={size} />}
           </PaneToolbarButton>

@@ -8,6 +8,7 @@
 use serde::Serialize;
 
 pub mod manager;
+pub mod shell_cwd;
 pub mod tunnel;
 
 pub type ConnectionId = uuid::Uuid;
