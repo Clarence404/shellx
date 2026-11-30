@@ -62,6 +62,9 @@ export function TabBar({
     [layout, paneOrder, activeTabId],
   );
   const stripRef = useRef<HTMLDivElement | null>(null);
+  // The press armed on a tab; shared with the pane drag so one gesture
+  // can start as a reorder and end as a pane move.
+  const dragSessionId = usePaneDrag((s) => s.sessionId);
   const activeRef = useRef<HTMLDivElement | null>(null);
   const listBtnRef = useRef<HTMLButtonElement | null>(null);
   const listPopRef = useRef<HTMLDivElement | null>(null);
@@ -217,6 +220,31 @@ export function TabBar({
     return items;
   }
 
+  // Dragging a tab sideways reorders the strip; dragging it down into
+  // the main area is the pane drag that was already there. The two share
+  // one armed press (see usePaneDrag), and the hand-off is simply where
+  // the pointer is: inside the strip we reorder and leave `target` null,
+  // so PaneLayout's drop handler has nothing to act on.
+  useEffect(() => {
+    if (!dragSessionId) return;
+    const dragged = dragSessionId;
+    function onMove(e: PointerEvent) {
+      const strip = stripRef.current;
+      // Still a press, not yet a drag — PaneLayout clears `armed` once
+      // the pointer has travelled far enough to mean it.
+      if (!strip || usePaneDrag.getState().armed) return;
+      const box = strip.getBoundingClientRect();
+      if (e.clientY < box.top || e.clientY > box.bottom) return;
+      const over = document.elementFromPoint(e.clientX, e.clientY)
+        ?.closest<HTMLElement>('[role="tab"]');
+      const overId = over?.dataset.tabId;
+      if (!overId || overId === dragged) return;
+      useSessions.getState().reorderSession(dragged, overId);
+    }
+    window.addEventListener("pointermove", onMove);
+    return () => window.removeEventListener("pointermove", onMove);
+  }, [dragSessionId]);
+
   function commitRename() {
     if (!renaming) return;
     const trimmed = renaming.draft.trim();
@@ -289,6 +317,7 @@ export function TabBar({
           const dead = t.state === "closed" && !connecting;
           return (
           <div key={t.id} role="tab" aria-selected={focused}
+            data-tab-id={t.id}
             data-shown={onScreen ? "true" : undefined}
             ref={t.id === activeTabId ? activeRef : undefined}
             title={t.title}

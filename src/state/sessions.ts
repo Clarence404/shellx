@@ -46,6 +46,9 @@ interface SessionsState {
   /** Relocate a pane that is already on screen. */
   movePane: (sessionId: ConnectionId, targetId: ConnectionId, zone: Exclude<DropZone, "center">) => void;
   moveRoot: (sessionId: ConnectionId, zone: Exclude<DropZone, "center">) => void;
+  /** Move `id` to where `targetId` sits in the strip, pushing the rest
+   *  along. The sessions array IS the tab order. */
+  reorderSession: (id: ConnectionId, targetId: ConnectionId) => void;
   swapPanes: (a: ConnectionId, b: ConnectionId) => void;
   /** Point a pane at another session; the displaced one stays a plain tab. */
   replacePane: (targetId: ConnectionId, sessionId: ConnectionId) => void;
@@ -256,6 +259,20 @@ export const useSessions = create<SessionsState>((set, get) => ({
       return { layout: tree.wrapRoot(without, zone, sessionId), activeId: sessionId };
     }),
 
+  reorderSession: (id, targetId) =>
+    set((st) => {
+      if (id === targetId) return {};
+      const from = st.sessions.findIndex((x) => x.id === id);
+      const to = st.sessions.findIndex((x) => x.id === targetId);
+      if (from < 0 || to < 0) return {};
+      // Lift then insert, rather than swap: dragging one tab across
+      // three others should push those three along, not fling the far
+      // one back to where this came from.
+      const next = st.sessions.slice();
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return { sessions: next };
+    }),
   swapPanes: (a, b) =>
     set((st) => (st.layout ? { layout: tree.swapPanes(st.layout, a, b), activeId: a } : {})),
 
