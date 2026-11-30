@@ -45,7 +45,16 @@ export interface ProcessRow {
   cmdline: string;
 }
 
+export interface DiskTotals {
+  sizeMb: number;
+  usedMb: number;
+  availMb: number;
+  usePct: number;
+}
+
 export interface DiskMount {
+  /** The df "Filesystem" column — a device path, or tmpfs and friends. */
+  source: string;
   target: string;
   sizeMb: number;
   usedMb: number;
@@ -159,6 +168,7 @@ export interface MonitorSnapshot {
   network: NetworkInfo[];
   processes: ProcessRow[];
   disks: DiskMount[];
+  diskTotals: DiskTotals;
   diskIo: DiskIo;
   /** Per-device I/O, busiest first. Empty on the first sample. */
   deviceIo: DeviceIo[];

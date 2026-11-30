@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>标签切换动效 — 四种方案</title>
+<style>
+  :root{
+    --bg:#F7F8FA; --panel-1:#FFFFFF; --panel-2:#F5F7FB;
+    --accent:#4C7CFF; --accent-fade:rgba(76,124,255,.12);
+    --text-1:#0F172A; --text-2:#475569; --text-3:#94A3B8;
+    --border:#E7EAF0; --border-hi:#DDE2EA; --success:#22C55E;
+    --font-ui:-apple-system,"Segoe UI","PingFang SC",sans-serif;
+    --font-mono:"JetBrains Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 28px 60px;background:var(--bg);font-family:var(--font-ui);color:var(--text-1);font-size:13px}
+  h1{font-size:19px;margin:0 0 4px;font-weight:600}
+  .lede{color:var(--text-2);margin:0 0 20px;max-width:860px;line-height:1.65}
+  .lede b{color:var(--text-1)}
+  .grid{display:flex;flex-direction:column;gap:26px;max-width:720px}
+  .hd{font-size:14px;font-weight:600;margin:0 0 6px;display:flex;align-items:center;gap:8px}
+  .pill{font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:2px 8px;border-radius:999px;
+        background:var(--accent-fade);color:var(--accent)}
+  .cap{font-size:12px;color:var(--text-2);margin:8px 2px 0;line-height:1.6}
+
+  .demo{background:var(--panel-1);border:1px solid var(--border-hi);border-radius:9px;overflow:hidden;
+        box-shadow:0 1px 2px rgba(15,23,42,.05)}
+  .bar{position:relative;display:flex;align-items:center;gap:4px;height:38px;padding:0 8px;
+       background:var(--panel-1);border-bottom:1px solid var(--border)}
+  .tb{position:relative;z-index:1;display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 11px;
+      border-radius:6px;font-size:12px;color:var(--text-2);cursor:pointer;white-space:nowrap;
+      background:transparent;border:0;font-family:inherit}
+  .tb .dot{width:7px;height:7px;border-radius:50%;background:var(--success);flex:none}
+  .tb.on{color:var(--text-1);font-weight:500}
+  .body{height:96px;padding:11px 13px;font-family:var(--font-mono);font-size:11px;line-height:1.75;white-space:pre}
+  .dm{color:var(--text-3)} .ok{color:var(--success)} .ac{color:var(--accent)}
+
+  .slider{position:absolute;z-index:0;top:6px;left:0;height:26px;border-radius:6px;background:var(--border);
+          transition:transform 220ms cubic-bezier(.33,1,.42,1), width 220ms cubic-bezier(.33,1,.42,1)}
+  /* 现状：没有任何过渡，且选中块带内嵌细边 */
+  .d-now .slider{transition:none;box-shadow:inset 1px 1px 0 var(--border-hi), inset -1px 0 0 var(--border-hi)}
+  /* B：不滑动，底色交叉渐变 */
+  .d-fade .tb{transition:background 180ms ease,color 180ms ease}
+  .d-fade .tb.on{background:var(--border)}
+
+  .dragbar{border-bottom:none;height:42px}
+  .dragbar .tb{touch-action:none;user-select:none}
+  .tb.lift{z-index:9;box-shadow:0 6px 18px rgba(15,23,42,.18);background:var(--panel-1);
+           border:1px solid var(--border-hi);cursor:grabbing}
+  .tb.shift{transition:transform 180ms cubic-bezier(.33,1,.42,1)}
+  .tb.settle{transition:transform 180ms cubic-bezier(.33,1,.42,1)}
+  .fadein{animation:bodyin 180ms ease-out}
+  @keyframes bodyin{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<h1>标签切换动效 — 四种方案</h1>
+<p class="lede">
+  每组里的三个标签都能点，来回切几次感受差别。现在的实现是<b>底色瞬间跳变</b>，没有任何过渡。
+</p>
+
+<div class="grid" id="grid"></div>
+
+<h1 style="margin-top:38px">拖动换位的动效</h1>
+<p class="lede">
+  下面两条标签条都可以<b>按住横向拖</b>。上面一条是现在的行为（经过谁就瞬间跳位），
+  下面一条是加了动效的：被拖的标签跟手抬起，让路的标签平滑滑开，松手后落位。
+</p>
+
+<p style="margin:0 0 14px">
+  <button type="button" id="play" style="font:inherit;font-size:13px;font-weight:600;padding:8px 18px;border-radius:8px;
+    border:1px solid var(--accent);background:var(--accent-fade);color:var(--accent);cursor:pointer">
+    ▶ 播放对比（两条同时拖）
+  </button>
+  <span style="margin-left:10px;color:var(--text-3);font-size:12px">也可以自己按住标签横着拖</span>
+</p>
+
+<div class="grid">
+  <div>
+    <div class="hd">现状 — 瞬间跳位</div>
+    <div class="demo"><div class="bar dragbar" data-drag="plain"></div></div>
+    <p class="cap">让路的标签是直接闪到新位置的，拖快一点会看不清谁去了哪里。</p>
+  </div>
+  <div>
+    <div class="hd">D — 跟手 + 让路<span class="pill">推荐</span></div>
+    <div class="demo"><div class="bar dragbar" data-drag="smooth"></div></div>
+    <p class="cap">
+      被拖的标签脱离队列跟着指针走（轻微抬起 + 投影，说明它"拿起来了"），
+      其余标签以 180ms 缓出让开位置；松手后被拖的那个滑到落点再归位。
+      拖到一半松手也不会跳。
+    </p>
+  </div>
+</div>
+
+<script>
+const HOSTS = [
+  { t: "Rocky-192.168.126.129",
+    b: "<span class='dm'>Last login: Fri Nov 28 14:02:11 2026 from 192.168.126.1</span>\n\n<span class='ok'>[root@bogon</span> <span class='ac'>~</span><span class='ok'>]#</span> " },
+  { t: "Ubuntun-192.168.126.128",
+    b: "<span class='dm'>Welcome to Ubuntu 24.04.2 LTS (GNU/Linux 6.8.0-147)</span>\n\n<span class='ok'>root@ubuntu</span>:<span class='ac'>~</span># " },
+  { t: "192.168.126.130",
+    b: "<span class='dm'>Last login: Sun Nov 30 11:40:07 2026 from 192.168.126.1</span>\n\n<span class='ok'>[root@localhost</span> <span class='ac'>~</span><span class='ok'>]#</span> " },
+];
+
+const DEMOS = [
+  { id:"now",   name:"现状",              pill:"",     slider:true,  fade:false,
+    cap:"底色瞬间跳变，没有过渡。选中块带内嵌细边。" },
+  { id:"slide", name:"A — 滑动指示块",     pill:"推荐", slider:true,  fade:false,
+    cap:"选中块在标签之间滑过去，宽度同步过渡（标签名长短不一，宽度不跟着变会很假）。220ms 缓出，不回弹——终端里来回弹几次就烦。同时去掉内嵌细边，纯色块滑起来才干净。" },
+  { id:"fade",  name:"B — 底色淡入淡出",   pill:"",     slider:false, fade:false,
+    cap:"不滑动，两个标签的底色交叉渐变。180ms，最克制，改动也最小（加一行 transition），但和现状差别不大。" },
+  { id:"both",  name:"C — 滑动 + 内容淡入", pill:"",    slider:true,  fade:true,
+    cap:"A 再加上终端内容轻微上浮淡入。第一眼最抓人，但一天切几百次标签，内容区每次都动会很烦；而且 xterm 是 canvas，淡入在低配机器上可能掉帧。不建议。" },
+];
+
+document.getElementById("grid").innerHTML = DEMOS.map((d) => `
+  <div>
+    <div class="hd">${d.name}${d.pill ? `<span class="pill">${d.pill}</span>` : ""}</div>
+    <div class="demo">
+      <div class="bar" data-bar="${d.id}"${d.id === "now" ? ' class="bar d-now"' : ""}>
+        ${d.slider ? '<span class="slider"></span>' : ""}
+        ${HOSTS.map((h, i) => `<button type="button" class="tb${i === 0 ? " on" : ""}" data-i="${i}"><span class="dot"></span>${h.t}</button>`).join("")}
+      </div>
+      <div class="body" data-body="${d.id}">${HOSTS[0].b}</div>
+    </div>
+    <p class="cap">${d.cap}</p>
+  </div>`).join("");
+
+// The wrapper carries the per-demo behaviour classes.
+DEMOS.forEach((d) => {
+  const bar = document.querySelector(`[data-bar="${d.id}"]`);
+  bar.closest(".demo").classList.add(`d-${d.id}`);
+  if (d.id === "fade") bar.closest(".demo").classList.add("d-fade");
+});
+
+function place(bar, instant) {
+  const s = bar.querySelector(".slider");
+  if (!s) return;
+  const on = bar.querySelector(".tb.on");
+  const r = on.getBoundingClientRect();
+  const br = bar.getBoundingClientRect();
+  if (instant) s.style.transition = "none";
+  s.style.width = Math.round(r.width) + "px";
+  s.style.transform = `translateX(${Math.round(r.left - br.left)}px)`;
+  if (instant) requestAnimationFrame(() => { s.style.transition = ""; });
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".tb");
+  if (!btn) return;
+  const bar = btn.closest(".bar");
+  const id = bar.dataset.bar;
+  bar.querySelectorAll(".tb").forEach((b) => b.classList.toggle("on", b === btn));
+  place(bar, id === "now");
+  const body = document.querySelector(`[data-body="${id}"]`);
+  body.innerHTML = HOSTS[Number(btn.dataset.i)].b;
+  if (id === "both") { body.classList.remove("fadein"); void body.offsetWidth; body.classList.add("fadein"); }
+});
+
+function placeAll() {
+  document.querySelectorAll(".bar").forEach((b) => place(b, true));
+}
+// rAF is paused while the pane is hidden, so the first placement cannot
+// depend on it alone; and the tabs reflow when the window resizes.
+placeAll();
+requestAnimationFrame(placeAll);
+
+// ── 拖动换位 ────────────────────────────────────────────────
+function buildDragBar(bar, smooth) {
+  bar.innerHTML = HOSTS.map((h, i) =>
+    `<button type="button" class="tb${i === 0 ? " on" : ""}" data-i="${i}"><span class="dot"></span>${h.t}</button>`).join("");
+
+  let drag = null;
+
+  bar.addEventListener("pointerdown", (e) => {
+    const tb = e.target.closest(".tb");
+    if (!tb) return;
+    const tabs = [...bar.querySelectorAll(".tb")];
+    const rects = tabs.map((t) => t.getBoundingClientRect());
+    const from = tabs.indexOf(tb);
+    drag = {
+      tb, tabs, rects, from, to: from,
+      startX: e.clientX,
+      // How far a neighbour must move to swap with this one: this tab's
+      // own width plus the gap it leaves behind.
+      step: rects[from].width + 4,
+    };
+    tb.setPointerCapture(e.pointerId);
+    if (smooth) tb.classList.add("lift");
+    tb.style.transition = "none";
+  });
+
+  bar.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.startX;
+    if (smooth) drag.tb.style.transform = `translateX(${dx}px) scale(1.02)`;
+
+    // Which slot the pointer is over, measured against the ORIGINAL
+    // layout — the live one is mid-animation and would oscillate.
+    const centre = (i) => drag.rects[i].left + drag.rects[i].width / 2;
+    let to = drag.from;
+    const x = e.clientX;
+    while (to > 0 && x < centre(to - 1)) to--;
+    while (to < drag.tabs.length - 1 && x > centre(to + 1)) to++;
+    if (to === drag.to) return;
+    drag.to = to;
+
+    if (!smooth) {
+      // What the app does today: commit the new order on the spot, so
+      // every tab — the dragged one included — teleports.
+      const order = [...bar.querySelectorAll(".tb")];
+      const cur = order.indexOf(drag.tb);
+      order.splice(to, 0, order.splice(cur, 1)[0]);
+      order.forEach((t) => bar.appendChild(t));
+      return;
+    }
+    drag.tabs.forEach((t, i) => {
+      if (t === drag.tb) return;
+      let shift = 0;
+      if (i > drag.from && i <= to) shift = -drag.step;
+      if (i < drag.from && i >= to) shift = drag.step;
+      t.classList.add("shift");
+      t.style.transform = shift ? `translateX(${shift}px)` : "";
+    });
+  });
+
+  function endDrag() {
+    if (!drag) return;
+    const d = drag; drag = null;
+    const commit = () => {
+      // Put the DOM in the new order and drop every transform at once,
+      // so nothing jumps: the elements are already where they look.
+      const order = d.tabs.slice();
+      order.splice(d.to, 0, order.splice(d.from, 1)[0]);
+      d.tabs.forEach((t) => { t.classList.remove("lift", "shift", "settle"); t.style.transform = ""; t.style.transition = ""; });
+      order.forEach((t) => bar.appendChild(t));
+      d.tabs.forEach((t) => t.classList.toggle("on", t === d.tb));
+    };
+    if (!smooth) {
+      d.tabs.forEach((t) => t.classList.toggle("on", t === d.tb));
+      return;
+    }
+    // Land on the slot first, then commit on the next frame.
+    const land = (d.to - d.from) * d.step;
+    d.tb.classList.add("settle");
+    d.tb.style.transition = "";
+    d.tb.style.transform = `translateX(${land}px)`;
+    setTimeout(commit, 185);
+  }
+  bar.addEventListener("pointerup", endDrag);
+  bar.addEventListener("pointercancel", endDrag);
+}
+
+document.querySelectorAll(".dragbar").forEach((b) => buildDragBar(b, b.dataset.drag === "smooth"));
+
+// A driven drag, for anyone who would rather watch than wrestle with a
+// trackpad: the same pointer events a hand would send, eased over time.
+function playDrag(bar) {
+  const tb = bar.querySelectorAll(".tb")[0];
+  const r = tb.getBoundingClientRect();
+  const y = r.top + r.height / 2;
+  const x0 = r.left + 40;
+  const dist = 330;
+  tb.setPointerCapture = () => {};
+  const fire = (type, x, el) => {
+    const e = new Event(type, { bubbles: true });
+    e.clientX = x; e.clientY = y; e.pointerId = 1;
+    el.dispatchEvent(e);
+  };
+  fire("pointerdown", x0, tb);
+  const T = 900, t0 = performance.now();
+  return new Promise((done) => {
+    function step(now) {
+      const p = Math.min(1, (now - t0) / T);
+      // Ease in and out, the way a hand actually moves.
+      const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      fire("pointermove", x0 + dist * e, bar);
+      if (p < 1) requestAnimationFrame(step);
+      else { fire("pointerup", x0 + dist, bar); done(); }
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+document.getElementById("play").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true; btn.style.opacity = .5;
+  const bars = [...document.querySelectorAll(".dragbar")];
+  // Reset both strips so a second play starts from the same place.
+  bars.forEach((b) => buildDragBar(b, b.dataset.drag === "smooth"));
+  await Promise.all(bars.map(playDrag));
+  setTimeout(() => { btn.disabled = false; btn.style.opacity = 1; }, 300);
+});
+window.addEventListener("load", placeAll);
+window.addEventListener("resize", placeAll);
+</script>
+</body>
+</html>

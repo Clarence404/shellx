@@ -73,6 +73,30 @@ export function DiskTab({
     <div style={{ padding: "12px 16px 16px" }}>
       <div style={sectStyle}>{t("Filesystem usage")}</div>
       <div style={{ ...cardStyle, marginBottom: 12, overflow: "hidden" }}>
+        {latest.diskTotals.sizeMb > 0 && (
+          // The rows below answer "is anything full"; this answers "how
+          // big is this machine", which no row does — and which adding
+          // them up by eye gets wrong, since tmpfs is RAM and a bind
+          // mount reports its device twice.
+          <div style={{
+            display: "flex", alignItems: "baseline", gap: 10,
+            padding: "10px 16px", borderBottom: "1px solid var(--border)",
+            background: "var(--panel-2)",
+          }}>
+            <span style={{ fontSize: 11, color: "var(--text-3)", fontWeight: 700, letterSpacing: 0.3, textTransform: "uppercase" }}>
+              {t("Total")}
+            </span>
+            <span style={{ fontSize: 15, fontWeight: 700, fontFamily: "var(--font-mono)", color: "var(--text-1)" }}>
+              {gb(latest.diskTotals.sizeMb)}
+            </span>
+            <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--text-2)" }}>
+              {t("used")} <b style={{ color: healthColor[healthOf(latest.diskTotals.usePct)], fontFamily: "var(--font-mono)" }}>
+                {gb(latest.diskTotals.usedMb)} ({latest.diskTotals.usePct}%)
+              </b>
+              {" · "}{t("free")} <b style={{ color: "var(--text-1)", fontFamily: "var(--font-mono)" }}>{gb(latest.diskTotals.availMb)}</b>
+            </span>
+          </div>
+        )}
         {latest.disks.length === 0 ? (
           <div style={{ padding: "18px", textAlign: "center", color: "var(--text-3)", fontSize: 12 }}>
             {t("No mounted filesystems reported.")}
