@@ -47,6 +47,33 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("clicking a dead tab", () => {
+  it("takes clicks at all — a dead tab is the one with a Reconnect button behind it", () => {
+    render(<Harness />);
+    const tab = screen.getByText("192.168.3.250").closest('[role="tab"]') as HTMLElement;
+    // Regression: the fade meant for a tab about to be dropped also set
+    // pointer-events: none, which never lifted for a saved host whose
+    // reconnect had given up. Unclickable, uncloseable, no context menu.
+    expect(tab.style.pointerEvents).not.toBe("none");
+  });
+
+  it("can still be closed", () => {
+    const closed: string[] = [];
+    render(
+      <>
+        <TabBar tabs={TABS} activeTabId="live" onSelect={() => {}} onClose={(id) => closed.push(id)} />
+      </>,
+    );
+    const tab = screen.getByText("192.168.3.250").closest('[role="tab"]') as HTMLElement;
+    fireEvent.click(tab.querySelector("[data-tab-close]") as HTMLElement);
+    expect(closed).toEqual(["dead"]);
+  });
+
+  it("still offers its context menu", () => {
+    render(<Harness />);
+    fireEvent.contextMenu(screen.getByText("192.168.3.250"));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+
   it("focuses the closed session", () => {
     render(<Harness />);
     fireEvent.click(screen.getByText("192.168.3.250"));

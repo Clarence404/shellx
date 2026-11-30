@@ -354,7 +354,14 @@ export function TabBar({
               opacity: dead ? 0.4 : 1,
               filter: dead ? "grayscale(0.6)" : "none",
               transition: "opacity 300ms, filter 300ms",
-              pointerEvents: dead ? "none" : "auto",
+              // The fade was written for a tab on its way out — a session
+              // with nothing to reconnect to is dropped 300ms later — and
+              // it used to stop taking clicks for that stretch. But a
+              // saved host whose auto-reconnect has given up keeps its
+              // tab indefinitely, so that made the one tab with a
+              // Reconnect button behind it the one tab you could not
+              // click, close or right-click. A click during the fade is
+              // harmless; the session is leaving either way.
             }}>
             {onScreen && paneOrder.length > 1 && (
               <PaneBadge position={paneOrder.indexOf(t.id) + 1} focused={focused} />
