@@ -4,7 +4,7 @@
 
 A tiny, pretty terminal + file-transfer client — cross-platform (Windows / macOS / Linux), open source, built on Tauri + Rust + React.
 
-Current release: **v0.37.0** — see [`docs/release-notes/`](docs/release-notes/) for what changed.
+Current release: **v0.37.1** — see [`docs/release-notes/`](docs/release-notes/) for what changed.
 
 > **Running v1.0.0 – v1.3.0?** Version numbering returned to the 0.x line in v0.37.0, so the in-app updater will never offer it to you: semver reads 0.37.0 as older than 1.3.0, and it says you are up to date. [Install the latest release by hand](https://github.com/Clarence404/shellx/releases/latest) once and updates resume from there. Nothing else is wrong, and nothing is lost.
 
@@ -20,7 +20,7 @@ Current release: **v0.37.0** — see [`docs/release-notes/`](docs/release-notes/
 
 ShellX is a desktop app that gives you:
 
-- **SSH terminal** in tabs — connect to Linux / BSD / macOS servers, get a working shell with themes, custom fonts, cursor style; public-key (Ed25519/RSA/ECDSA) or password auth, host-key verification against `~/.ssh/known_hosts`. Ctrl+Shift+C/V copy and paste with a preview before multi-line pastes run, and right-click offers Copy / Paste / Select all. Ctrl+Shift+F searches the scrollback with a match counter, highlight-all, and case / whole-word / regex toggles. A dropped saved-host session auto-reconnects under the same tab (scrollback and layout preserved) with backoff, and shows a manual Reconnect button if it gives up
+- **SSH terminal** in tabs — connect to Linux / BSD / macOS servers, get a working shell with themes, custom fonts, cursor style; public-key (Ed25519/RSA/ECDSA) or password auth — including servers that take passwords only by keyboard-interactive, host-key verification against `~/.ssh/known_hosts`. Ctrl+Shift+C/V copy and paste with a preview before multi-line pastes run, and right-click offers Copy / Paste / Select all. Ctrl+Shift+F searches the scrollback with a match counter, highlight-all, and case / whole-word / regex toggles. A dropped saved-host session auto-reconnects under the same tab (scrollback and layout preserved) with backoff, and shows a manual Reconnect button if it gives up
 - **Local terminal** — open a shell on your own machine (PowerShell by default on Windows; any shell via Settings) in a tab right next to your SSH sessions
 - **Tabs that move** — drag a tab sideways to reorder the strip: the tab you carry lifts under the pointer and the rest step aside. The selection slides between tabs rather than blinking from one to the next
 - **Serial terminal** — a Serial view lists live COM ports (USB adapters shown with their chip name) and your saved profiles; quick-connect at 115200 8N1 or save a profile with full line settings (baud, data/stop bits, parity, flow control). Sessions open right inside the view with a per-session local-echo toggle and a line-ending choice (CR / LF / CRLF / None) for talking to devices that don't echo
