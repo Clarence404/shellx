@@ -4,7 +4,9 @@
 
 一个小巧、精致的终端 + 文件传输客户端 —— 跨平台（Windows / macOS / Linux），开源，基于 Tauri + Rust + React。
 
-当前版本：**v1.1.0** —— 见 [`docs/release-notes/`](docs/release-notes/) 了解本版本变更。
+当前版本：**v0.37.0** —— 见 [`docs/release-notes/`](docs/release-notes/) 了解本版本变更。
+
+> **正在用 v1.0.0 ~ v1.3.0？** 版本号从 v0.37.0 起回到了 0.x 线，所以应用内更新永远不会提示你：按 semver，0.37.0 比 1.3.0 旧，更新器会说"已是最新版本"。[手动安装一次最新版](https://github.com/Clarence404/shellx/releases/latest)，之后更新就恢复正常了。没有别的问题，也不会丢任何数据。
 
 <p align="center">
   <img src="docs/images/hosts.png" alt="侧边栏按分组展示的主机列表" width="49%">

@@ -4,7 +4,9 @@
 
 A tiny, pretty terminal + file-transfer client — cross-platform (Windows / macOS / Linux), open source, built on Tauri + Rust + React.
 
-Current release: **v1.1.0** — see [`docs/release-notes/`](docs/release-notes/) for what changed.
+Current release: **v0.37.0** — see [`docs/release-notes/`](docs/release-notes/) for what changed.
+
+> **Running v1.0.0 – v1.3.0?** Version numbering returned to the 0.x line in v0.37.0, so the in-app updater will never offer it to you: semver reads 0.37.0 as older than 1.3.0, and it says you are up to date. [Install the latest release by hand](https://github.com/Clarence404/shellx/releases/latest) once and updates resume from there. Nothing else is wrong, and nothing is lost.
 
 <p align="center">
   <img src="docs/images/hosts.png" alt="Saved hosts grouped in the sidebar" width="49%">
