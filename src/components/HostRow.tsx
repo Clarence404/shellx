@@ -94,17 +94,17 @@ export function HostRow({ host, isConnected, alertCount = 0, isConnecting, isAct
     onOpenNewShell?.();
   };
 
-  // Disconnect appears right below Connect so the "session lifecycle"
-  // actions cluster, followed by a separator, then the saved-host
-  // actions (Edit / Duplicate / Delete). Delete stays danger-red at the
-  // bottom to keep destructive actions where the eye expects them.
+  // Three groups: the session (Connect / Disconnect), the saved host
+  // (Edit / Duplicate / Move to group ▸), and Delete alone at the
+  // bottom, danger-red, where the eye expects the destructive one.
   const items: MenuItem[] = bulkItems ?? [
     { label: t("Connect"), onClick: onConnect },
     ...(onDisconnect ? [{ label: t("Disconnect"), onClick: onDisconnect }] : []),
     { kind: "separator" as const },
-    ...(moveItems ?? []),
     { label: t("Edit"), onClick: onEdit },
     { label: t("Duplicate"), onClick: onDuplicate },
+    ...(moveItems ?? []),
+    { kind: "separator" as const },
     { label: t("Delete"), onClick: onDelete, variant: "danger" as const },
   ];
 

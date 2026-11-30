@@ -189,21 +189,20 @@ export function Drawer({ view, onNewConnection, onImportConfig, onEditHost, onCo
 
   /** The "Move to group" entries for these hosts — one menu section, shared
    *  by the single-host menu, the batch menu and the footer button. */
-  function moveItemsFor(targets: HostInfo[]): MenuItem[] {
+  /** The group choices themselves: every group (ticked where all the
+   *  targets already are), then New group…, then Remove from group —
+   *  which is not a group, so it sits apart from the list of them. */
+  function groupChoicesFor(targets: HostInfo[]): MenuItem[] {
     const allIn = (g: string) => targets.every((h) => groupOf(h) === g);
     const after = () => { if (targets.length > 1) clearSelection(); };
+    const groups: MenuItem[] = existingGroups.map((g): MenuItem => ({
+      label: g,
+      icon: allIn(g) ? <Check size={12} /> : undefined,
+      onClick: () => { void moveHosts(targets, g).then(after); },
+    }));
     return [
-      {
-        kind: "section",
-        label: targets.length > 1
-          ? `${t("Move")} ${targets.length} ${t("hosts")} ${t("to group")}`
-          : t("Move to group"),
-      },
-      ...existingGroups.map((g): MenuItem => ({
-        label: g,
-        icon: allIn(g) ? <Check size={12} /> : undefined,
-        onClick: () => { void moveHosts(targets, g).then(after); },
-      })),
+      ...groups,
+      ...(groups.length > 0 ? [{ kind: "separator" as const }] : []),
       { label: t("New group…"), icon: <FolderPlus size={12} />, onClick: () => setNameDialog({ kind: "new", targets }) },
       ...(targets.some((h) => groupOf(h) !== null)
         ? [{
@@ -212,6 +211,21 @@ export function Drawer({ view, onNewConnection, onImportConfig, onEditHost, onCo
           } as MenuItem]
         : []),
     ];
+  }
+
+  /** "Move to group" as one row with the choices behind it, for a host's
+   *  own menu. Laid out flat, the group list took half the menu's height
+   *  and stood between Connect and the host's other actions — and it
+   *  grows with every group, while the actions around it do not. */
+  function moveItemsFor(targets: HostInfo[]): MenuItem[] {
+    return [{
+      kind: "submenu",
+      label: targets.length > 1
+        ? `${t("Move")} ${targets.length} ${t("hosts")} ${t("to group")}`
+        : t("Move to group"),
+      icon: <FolderInput size={12} />,
+      items: groupChoicesFor(targets),
+    }];
   }
 
   async function handleDuplicate(host: HostInfo) {
@@ -363,7 +377,7 @@ export function Drawer({ view, onNewConnection, onImportConfig, onEditHost, onCo
               onContextMenuOpen={() => {
                 setSelection(select.contextRow(selection, index, ids).selection);
               }}
-              moveItems={[...moveItemsFor([h]), { kind: "separator" as const }]}
+              moveItems={moveItemsFor([h])}
               bulkItems={
                 selection.ids.includes(h.id) && selection.ids.length > 1
                   ? [
@@ -468,7 +482,9 @@ export function Drawer({ view, onNewConnection, onImportConfig, onEditHost, onCo
       {moveMenu && (
         <HostContextMenu
           x={moveMenu.x} y={moveMenu.y}
-          items={moveItemsFor(selectedHosts)}
+          // The button already says "Move to group"; a menu that only
+          // repeated it behind one more row would be a click for nothing.
+          items={groupChoicesFor(selectedHosts)}
           onClose={() => setMoveMenu(null)}
         />
       )}
