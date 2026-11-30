@@ -1,5 +1,5 @@
 import { Plus, ChevronLeft, ChevronRight, List, TerminalSquare, Plug } from "lucide-react";
-import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { HostContextMenu, type MenuItem } from "./HostContextMenu";
 import { useHostsStore } from "../state/hosts";
@@ -43,6 +43,36 @@ interface Props {
 // connection…") stay pinned; only the middle list scrolls.
 const QUICK_CONNECT_MAX_HEIGHT = 320;
 
+/** Gap between tabs, in px — must match the strip's own `gap`. A
+ *  neighbour making room travels the dragged tab's width plus this. */
+const TAB_GAP = 2;
+/** Long enough to read as movement, short enough that a strip switched
+ *  a hundred times a day never feels like it is waiting on you. */
+const SHIFT_MS = 180;
+/** Out, with no overshoot: a terminal's chrome should not bounce. */
+const EASE = "cubic-bezier(.33, 1, .42, 1)";
+/** The sliding selection behind the active tab. */
+const SLIDE_MS = 220;
+/** Sideways travel before a press on a tab becomes a reorder.
+ *
+ *  Deliberately above the pane drag's own 4px: that threshold only has
+ *  to decide "is this a gesture at all", while this one decides whether
+ *  a tab leaves the row. A click with a shaky hand crosses four pixels
+ *  easily, and a tab that lifts and drops back on every click would be
+ *  worse than no animation. Vertical travel does not count — moving
+ *  down is the pane drag's business. */
+const REORDER_THRESHOLD = 10;
+
+/** What a drag is holding: measured once, when it enters the strip. */
+interface Grip {
+  tabs: HTMLElement[];
+  rects: DOMRect[];
+  from: number;
+  to: number;
+  startX: number;
+  step: number;
+}
+
 export function TabBar({
   tabs, activeTabId, onSelect, onClose, onCloseTabs, onNewConnection, onConnectHost, onNewLocalTerminal,
   onRename,
@@ -62,6 +92,9 @@ export function TabBar({
     [layout, paneOrder, activeTabId],
   );
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const sliderRef = useRef<HTMLSpanElement | null>(null);
+  /** The first placement jumps: there is nowhere for it to come from. */
+  const sliderPlaced = useRef(false);
   // The press armed on a tab; shared with the pane drag so one gesture
   // can start as a reorder and end as a pane move.
   const dragSessionId = usePaneDrag((s) => s.sessionId);
@@ -225,25 +258,149 @@ export function TabBar({
   // one armed press (see usePaneDrag), and the hand-off is simply where
   // the pointer is: inside the strip we reorder and leave `target` null,
   // so PaneLayout's drop handler has nothing to act on.
+  //
+  // Nothing is committed to the store until the press is released. The
+  // tabs are moved with transforms instead, because reordering live
+  // teleports every tab under a moving finger — including the one being
+  // dragged, which then no longer follows it.
   useEffect(() => {
     if (!dragSessionId) return;
     const dragged = dragSessionId;
+    const strip = stripRef.current;
+    if (!strip) return;
+
+    const el = (id: string) => strip.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`);
+    let grip: Grip | null = null;
+    // Where the press started, from the drag that armed it — the first
+    // pointermove is already a few pixels along.
+    const pressX = usePaneDrag.getState().origin.x;
+
+    function clear() {
+      for (const t of strip!.querySelectorAll<HTMLElement>("[data-tab-id]")) {
+        t.style.transition = "";
+        t.style.transform = "";
+        t.style.boxShadow = "";
+        t.style.zIndex = "";
+        t.style.cursor = "";
+        t.removeAttribute("data-tab-lifted");
+      }
+    }
+
     function onMove(e: PointerEvent) {
-      const strip = stripRef.current;
       // Still a press, not yet a drag — PaneLayout clears `armed` once
       // the pointer has travelled far enough to mean it.
-      if (!strip || usePaneDrag.getState().armed) return;
-      const box = strip.getBoundingClientRect();
-      if (e.clientY < box.top || e.clientY > box.bottom) return;
-      const over = document.elementFromPoint(e.clientX, e.clientY)
-        ?.closest<HTMLElement>('[role="tab"]');
-      const overId = over?.dataset.tabId;
-      if (!overId || overId === dragged) return;
-      useSessions.getState().reorderSession(dragged, overId);
+      if (usePaneDrag.getState().armed) return;
+      const box = strip!.getBoundingClientRect();
+      if (e.clientY < box.top || e.clientY > box.bottom) {
+        // Gone down into the panes: this is the pane drag now, and the
+        // strip must not be left mid-gesture.
+        if (grip) { clear(); grip = null; }
+        return;
+      }
+      const me = el(dragged);
+      if (!me) return;
+      if (!grip) {
+        // A press that has not travelled sideways is a click, and must
+        // stay one: no lift, no shuffle, nothing to undo.
+        if (Math.abs(e.clientX - pressX) < REORDER_THRESHOLD) return;
+        // Measure once, at the moment the drag enters the strip. The
+        // live layout is mid-animation from here on and reading it
+        // would make the target oscillate around each boundary.
+        const tabs = [...strip!.querySelectorAll<HTMLElement>("[data-tab-id]")];
+        const rects = tabs.map((t) => t.getBoundingClientRect());
+        const from = tabs.indexOf(me);
+        if (from < 0) return;
+        grip = {
+          tabs, rects, from, to: from, startX: e.clientX,
+          // What a neighbour has to travel to swap with this tab: its
+          // width plus the gap it leaves behind. Tab widths differ, so
+          // a fixed step would leave holes or overlaps.
+          step: rects[from].width + TAB_GAP,
+        };
+        // Picked up: a shadow and a hair of scale say the tab has left
+        // the row, which is what makes the gap behind it read as a gap
+        // rather than a glitch.
+        me.setAttribute("data-tab-lifted", "true");
+        me.style.transition = "none";
+        me.style.boxShadow = "0 6px 18px rgba(15, 23, 42, 0.18)";
+        me.style.zIndex = "9";
+        me.style.cursor = "grabbing";
+      }
+      me.style.transform = `translateX(${e.clientX - grip.startX}px) scale(1.02)`;
+
+      const centre = (i: number) => grip!.rects[i].left + grip!.rects[i].width / 2;
+      let to = grip.from;
+      while (to > 0 && e.clientX < centre(to - 1)) to--;
+      while (to < grip.tabs.length - 1 && e.clientX > centre(to + 1)) to++;
+      if (to === grip.to) return;
+      grip.to = to;
+      grip.tabs.forEach((t, i) => {
+        if (t === me) return;
+        const shift = i > grip!.from && i <= to ? -grip!.step
+          : i < grip!.from && i >= to ? grip!.step
+          : 0;
+        t.style.transition = `transform ${SHIFT_MS}ms ${EASE}`;
+        t.style.transform = shift ? `translateX(${shift}px)` : "";
+      });
     }
+
+    function onUp() {
+      if (!grip) return;
+      const g = grip; grip = null;
+      const me = el(dragged);
+      const target = g.tabs[g.to]?.dataset.tabId;
+      const commit = () => {
+        // Clear first, then reorder: by now every tab is already drawn
+        // where the new order puts it, so dropping the transforms in
+        // the same breath as the commit shows no jump.
+        clear();
+        if (target && target !== dragged) useSessions.getState().reorderSession(dragged, target);
+      };
+      if (!me || g.to === g.from) { commit(); return; }
+      // Land in the slot, then commit on the far side of the animation.
+      me.style.transition = `transform ${SHIFT_MS}ms ${EASE}`;
+      me.style.transform = `translateX(${(g.to - g.from) * g.step}px)`;
+      window.setTimeout(commit, SHIFT_MS + 10);
+    }
+
     window.addEventListener("pointermove", onMove);
-    return () => window.removeEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (grip) clear();
+    };
   }, [dragSessionId]);
+
+  // Put the selection under the active tab. offsetLeft rather than a
+  // bounding rect: the strip scrolls, and offsets are measured against
+  // its content, so a scrolled strip needs no correction.
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    const slider = sliderRef.current;
+    if (!strip || !slider) return;
+    const tab = activeTabId
+      ? strip.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(activeTabId)}"]`)
+      : null;
+    if (!tab) {
+      slider.style.opacity = "0";
+      sliderPlaced.current = false;
+      return;
+    }
+    const jump = !sliderPlaced.current;
+    sliderPlaced.current = true;
+    if (jump) slider.style.transition = "none";
+    slider.style.width = `${tab.offsetWidth}px`;
+    slider.style.transform = `translateX(${tab.offsetLeft}px)`;
+    slider.style.opacity = "1";
+    if (jump) {
+      // Restore the transition only once the jump has been painted,
+      // or it animates from wherever the slider happened to be.
+      requestAnimationFrame(() => { slider.style.transition = ""; });
+    }
+  });
 
   function commitRename() {
     if (!renaming) return;
@@ -300,7 +457,11 @@ export function TabBar({
           // draws that line).
           flex: 1, minWidth: 0, height: "100%", background: "transparent",
           display: "flex", alignItems: "stretch",
-          padding: "0 6px", gap: 2,
+          padding: "0 6px", gap: TAB_GAP,
+          // Containing block for the sliding selection. An absolutely
+          // positioned child of a scroll container scrolls with its
+          // content, so the slider stays under its tab.
+          position: "relative",
           overflowX: "auto", overflowY: "hidden",
           // Hide the native scrollbar so it doesn't consume vertical
           // space inside the 32px titlebar (squished tab pills otherwise
@@ -309,6 +470,21 @@ export function TabBar({
           scrollbarWidth: "none",
         }}
       >
+        {/* The selection, as one piece that moves. It used to be the
+            active tab's own background, which meant switching tabs was
+            one rectangle blinking out and another blinking in — nothing
+            connected the two. */}
+        <span
+          ref={sliderRef}
+          aria-hidden
+          style={{
+            position: "absolute", top: 0, bottom: 0, left: 0, width: 0,
+            borderRadius: "5px 5px 0 0", background: "var(--border)",
+            pointerEvents: "none", zIndex: 0,
+            transition: `transform ${SLIDE_MS}ms ${EASE}, width ${SLIDE_MS}ms ${EASE}, opacity 120ms linear`,
+            opacity: 0,
+          }}
+        />
         {tabs.map((t) => {
           const focused = t.id === activeTabId;
           const onScreen = shownIds.has(t.id);
@@ -342,10 +518,12 @@ export function TabBar({
               // filled but edgeless, and everything else is bare. In light
               // themes panel-2 alone is within a hair of the titlebar's
               // panel-1, which is why the fill has to come from --border.
-              background: focused ? "var(--border)" : onScreen ? "var(--panel-2)" : "transparent",
-              boxShadow: focused
-                ? "inset 1px 1px 0 var(--border-hi), inset -1px 0 0 var(--border-hi)"
-                : "none",
+              position: "relative", zIndex: 1,
+              // The focused tab's fill is the slider behind it now; the
+              // inset hairline went with it, because an edge that slides
+              // smears. A tab on screen in another pane keeps its own.
+              background: focused ? "transparent" : onScreen ? "var(--panel-2)" : "transparent",
+              boxShadow: "none",
               color: focused ? "var(--text-1)" : onScreen ? "var(--text-2)" : "var(--text-3)",
               fontWeight: focused ? 500 : 400,
               display: "flex", alignItems: "center", gap: 8,

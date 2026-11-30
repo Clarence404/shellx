@@ -1,4 +1,4 @@
-import { render, cleanup, act } from "@testing-library/react";
+import { render, cleanup, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { TabBar, type Tab } from "./TabBar";
 import { useSessions } from "../state/sessions";
@@ -68,26 +68,60 @@ function startDrag(id: string) {
   });
 }
 
+function pointerUp(x: number, y: number) {
+  const ev = new Event("pointerup", { bubbles: true }) as Event & { clientX: number; clientY: number };
+  ev.clientX = x;
+  ev.clientY = y;
+  window.dispatchEvent(ev);
+}
+
 describe("dragging a tab along the strip", () => {
-  it("reorders the tabs it is dragged past", () => {
-    const { rerender } = renderStrip();
+  it("commits the new order once, when the press is released", async () => {
+    renderStrip();
     startDrag("a");
     stripSpans(0, 30);
     over("c");
     pointerMoveAt(120, 15);
-    rerender(<TabBar tabs={tabsFor(order())} activeTabId="a" onSelect={() => {}} onClose={() => {}} />);
-    expect(order()).toEqual(["b", "c", "a"]);
+    // Nothing yet: reordering live teleports every tab under a moving
+    // finger, the dragged one included.
+    expect(order()).toEqual(["a", "b", "c"]);
+
+    pointerUp(120, 15);
+    await waitFor(() => expect(order()).toEqual(["b", "c", "a"]));
   });
 
-  it("leaves the order alone while the press is still just a press", () => {
-    const { rerender } = renderStrip();
-    // Armed but never travelled: a click must stay a click.
-    act(() => { usePaneDrag.getState().arm("a", 20, 15); });
+  it("a press that barely moves stays a click", async () => {
+    renderStrip();
+    startDrag("a");
+    stripSpans(0, 30);
+    over("c");
+    // Six pixels of shake is a click with a shaky hand, not a drag.
+    pointerMoveAt(26, 15);
+    const tab = document.querySelector('[data-tab-id="a"]') as HTMLElement;
+    expect(tab.hasAttribute("data-tab-lifted")).toBe(false);
+    expect(tab.style.transform).toBe("");
+
+    pointerUp(26, 15);
+    await new Promise((r) => setTimeout(r, 220));
+    expect(order()).toEqual(["a", "b", "c"]);
+  });
+
+  it("lifts the tab it is carrying, and puts it down again", async () => {
+    renderStrip();
+    startDrag("a");
     stripSpans(0, 30);
     over("c");
     pointerMoveAt(120, 15);
-    rerender(<TabBar tabs={tabsFor(order())} activeTabId="a" onSelect={() => {}} onClose={() => {}} />);
-    expect(order()).toEqual(["a", "b", "c"]);
+    const tab = document.querySelector('[data-tab-id="a"]') as HTMLElement;
+    expect(tab.getAttribute("data-tab-lifted")).toBe("true");
+    expect(tab.style.boxShadow).not.toBe("");
+
+    pointerUp(120, 15);
+    // Whatever the drag did to the element has to come off, or the tab
+    // keeps a shadow it never earned.
+    await waitFor(() => expect(tab.hasAttribute("data-tab-lifted")).toBe(false));
+    expect(tab.style.boxShadow).toBe("");
+    expect(tab.style.transform).toBe("");
   });
 
   it("hands the gesture over once it leaves the strip", () => {
@@ -98,6 +132,7 @@ describe("dragging a tab along the strip", () => {
     // where the gesture belongs to the pane drag instead.
     over("c");
     pointerMoveAt(120, 400);
+    pointerUp(120, 400);
     expect(order()).toEqual(["a", "b", "c"]);
   });
 });
