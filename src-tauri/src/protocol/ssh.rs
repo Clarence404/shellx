@@ -115,10 +115,25 @@ impl SshProtocol {
             AuthMethod::Password(_) => AuthKind::Password,
         };
         let authed = match auth.method {
-            AuthMethod::Password(pw) => handle
-                .authenticate_password(auth.username, pw)
-                .await
-                .map_err(|e| Error::Auth(format!("password: {e}")))?,
+            AuthMethod::Password(pw) => {
+                let first = handle
+                    .authenticate_password(auth.username.clone(), pw.clone())
+                    .await
+                    .map_err(|e| Error::Auth(format!("password: {e}")))?;
+                if first.success() {
+                    first
+                } else {
+                    // A growing share of distributions ship
+                    // `PasswordAuthentication no` with
+                    // `KbdInteractiveAuthentication yes`: passwords still
+                    // work, but only down the keyboard-interactive
+                    // channel. Such a server refuses the `password`
+                    // method outright, which looked from here exactly
+                    // like a wrong password — the same credential that
+                    // `ssh` accepts.
+                    keyboard_interactive(&mut handle, &auth.username, &pw).await?
+                }
+            }
             AuthMethod::Key { path, passphrase } => {
                 let key = crate::keys::load(std::path::Path::new(&path), passphrase.as_deref())?;
                 let key_arc = Arc::new(key);
@@ -364,6 +379,56 @@ impl SftpHandle {
     }
 }
 
+/// How many rounds of questions a server gets before we stop answering.
+/// One round with the password is the normal case; a few empty rounds
+/// are legal and some servers send them.
+const MAX_KBD_ROUNDS: usize = 4;
+
+/// Answer a keyboard-interactive exchange with the stored password.
+///
+/// Only the first round that actually asks something gets the password.
+/// A server that comes back with a second set of questions wants more
+/// than a password — a one-time code, typically — and there is nothing
+/// stored that could answer it. Sending the password again would hand
+/// it to whatever prompt came next, so the exchange ends there.
+async fn keyboard_interactive<H: client::Handler>(
+    handle: &mut Handle<H>,
+    user: &str,
+    password: &str,
+) -> Result<russh::client::AuthResult> {
+    use russh::client::KeyboardInteractiveAuthResponse as Kbd;
+    let rejected = || russh::client::AuthResult::Failure {
+        remaining_methods: russh::MethodSet::empty(),
+        partial_success: false,
+    };
+    let mut reply = handle
+        .authenticate_keyboard_interactive_start(user.to_string(), None)
+        .await
+        .map_err(|e| Error::Auth(format!("keyboard-interactive: {e}")))?;
+    let mut answered = false;
+    for _ in 0..MAX_KBD_ROUNDS {
+        match reply {
+            Kbd::Success => return Ok(russh::client::AuthResult::Success),
+            Kbd::Failure { .. } => return Ok(rejected()),
+            Kbd::InfoRequest { prompts, .. } => {
+                let answers = if prompts.is_empty() {
+                    Vec::new()
+                } else if answered {
+                    return Ok(rejected());
+                } else {
+                    answered = true;
+                    prompts.iter().map(|_| password.to_string()).collect()
+                };
+                reply = handle
+                    .authenticate_keyboard_interactive_respond(answers)
+                    .await
+                    .map_err(|e| Error::Auth(format!("keyboard-interactive: {e}")))?;
+            }
+        }
+    }
+    Ok(rejected())
+}
+
 pub(crate) struct ClientHandler {
     host: String,
     port: u16,
@@ -481,6 +546,120 @@ pub mod testing {
             let _ = sh.run_on_socket(cfg, &listener).await;
         });
         (port, handle)
+    }
+
+    // --- Keyboard-interactive-only fixture -------------------------------
+    //
+    // The configuration modern distributions ship and the one shellx used
+    // to be locked out of: `password` not offered at all, passwords only
+    // accepted down the keyboard-interactive channel. Accepts "chen"/"pw".
+    // With `second_factor`, a correct password earns a second prompt (for
+    // a one-time code) instead of entry; every answer the client gives to
+    // that second prompt is recorded, so a test can prove the password
+    // was not handed to it.
+
+    #[derive(Clone)]
+    struct KbdServer {
+        second_factor: bool,
+        second_round: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+    impl srv::Server for KbdServer {
+        type Handler = KbdHandler;
+        fn new_client(&mut self, _: Option<std::net::SocketAddr>) -> KbdHandler {
+            KbdHandler { cfg: self.clone(), round: 0 }
+        }
+    }
+
+    struct KbdHandler {
+        cfg: KbdServer,
+        round: u8,
+    }
+    impl srv::Handler for KbdHandler {
+        type Error = russh::Error;
+
+        async fn auth_password(&mut self, _: &str, _: &str) -> std::result::Result<Auth, Self::Error> {
+            Ok(Auth::Reject { proceed_with_methods: None, partial_success: false })
+        }
+
+        async fn auth_keyboard_interactive<'a>(
+            &'a mut self,
+            user: &str,
+            _submethods: &str,
+            response: Option<srv::Response<'a>>,
+        ) -> std::result::Result<Auth, Self::Error> {
+            let reject = Auth::Reject { proceed_with_methods: None, partial_success: false };
+            let Some(mut response) = response else {
+                self.round = 1;
+                return Ok(Auth::Partial {
+                    name: "".into(),
+                    instructions: "".into(),
+                    prompts: vec![("Password: ".into(), false)].into(),
+                });
+            };
+            let answer = response
+                .next()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default();
+            match self.round {
+                1 if user == "chen" && answer == "pw" => {
+                    if !self.cfg.second_factor {
+                        return Ok(Auth::Accept);
+                    }
+                    self.round = 2;
+                    Ok(Auth::Partial {
+                        name: "".into(),
+                        instructions: "".into(),
+                        prompts: vec![("Verification code: ".into(), false)].into(),
+                    })
+                }
+                2 => {
+                    self.cfg.second_round.lock().unwrap().push(answer);
+                    Ok(reject)
+                }
+                _ => Ok(reject),
+            }
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            _channel: russh::Channel<srv::Msg>,
+            reply: srv::ChannelOpenHandle,
+            _session: &mut SrvSession,
+        ) -> std::result::Result<(), Self::Error> {
+            reply.accept().await;
+            Ok(())
+        }
+    }
+
+    /// An in-process SSH server that offers only publickey and
+    /// keyboard-interactive. Returns its port, its task, and the log of
+    /// answers given to the second-factor prompt.
+    pub async fn start_kbd_ssh_server(
+        second_factor: bool,
+    ) -> (u16, tokio::task::JoinHandle<()>, Arc<std::sync::Mutex<Vec<String>>>) {
+        let cfg = Arc::new(srv::Config {
+            keys: vec![russh::keys::PrivateKey::random(
+                &mut rand::rng(),
+                russh::keys::Algorithm::Ed25519,
+            )
+            .unwrap()],
+            methods: {
+                let mut m = MethodSet::empty();
+                m.push(MethodKind::PublicKey);
+                m.push(MethodKind::KeyboardInteractive);
+                m
+            },
+            inactivity_timeout: Some(Duration::from_secs(3)),
+            ..Default::default()
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut sh = KbdServer { second_factor, second_round: log.clone() };
+        let handle = tokio::spawn(async move {
+            let _ = sh.run_on_socket(cfg, &listener).await;
+        });
+        (port, handle, log)
     }
 
     // --- SFTP-capable fixture (Task 2) -------------------------------------
@@ -937,6 +1116,50 @@ kMIxPpuMqIv1f/8VHhjzAAAACXBsYW4tdGVzdAECAwQ=\n\
         assert!(n >= 5);
         assert!(buf.starts_with(b"hello"));
         shell.close().await.unwrap();
+    }
+
+    fn pw(p: &str) -> AuthConfig {
+        AuthConfig { username: "chen".into(), method: AuthMethod::Password(p.into()) }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_only_takes_passwords_by_keyboard_interactive_lets_us_in() {
+        // Regression: shellx sent only the `password` method, which such a
+        // server refuses outright — so a correct password read as a wrong
+        // one, while OpenSSH's own client got in with it.
+        let (port, _h, _) = testing::start_kbd_ssh_server(false).await;
+        let conn = SshProtocol::connect("127.0.0.1", port, pw("pw"), Arc::new(AcceptAllPolicy), &crate::settings::AdvancedSettings::default()).await;
+        assert!(conn.is_ok(), "keyboard-interactive fallback should get in: {:?}", conn.err());
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_is_still_refused_down_keyboard_interactive() {
+        let (port, _h, _) = testing::start_kbd_ssh_server(false).await;
+        let conn = SshProtocol::connect("127.0.0.1", port, pw("nope"), Arc::new(AcceptAllPolicy), &crate::settings::AdvancedSettings::default()).await;
+        assert!(matches!(conn, Err(Error::Auth(_))), "got {:?}", conn.err());
+    }
+
+    #[tokio::test]
+    async fn a_second_prompt_is_not_answered_with_the_password() {
+        // A server that wants a one-time code after the password must not
+        // be handed the password again: whatever it asked second, the
+        // stored password is not the answer, and sending it there would
+        // only leak it to that prompt.
+        let (port, _h, second) = testing::start_kbd_ssh_server(true).await;
+        let conn = SshProtocol::connect("127.0.0.1", port, pw("pw"), Arc::new(AcceptAllPolicy), &crate::settings::AdvancedSettings::default()).await;
+        assert!(conn.is_err());
+        assert!(
+            !second.lock().unwrap().iter().any(|a| a == "pw"),
+            "the password reached the second-factor prompt: {:?}", second.lock().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_plain_password_method_still_works_where_it_is_offered() {
+        // The fallback must not get in the way of the ordinary case.
+        let (port, _h) = testing::start_echo_ssh_server().await;
+        let conn = SshProtocol::connect("127.0.0.1", port, pw("pw"), Arc::new(AcceptAllPolicy), &crate::settings::AdvancedSettings::default()).await;
+        assert!(conn.is_ok());
     }
 
     #[tokio::test]
