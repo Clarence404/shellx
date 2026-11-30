@@ -136,33 +136,37 @@ describe("Drawer — moving hosts into groups", () => {
   });
   afterEach(cleanup);
 
+  /** Right-click a host and open its Move to group submenu. The group
+   *  list used to sit flat in the menu; it is one row deep now. */
+  async function openMoveMenu(name: string) {
+    fireEvent.contextMenu(row(name));
+    const menu = await screen.findByRole("menu");
+    fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: /Move to group/ }).parentElement!);
+    return within(menu);
+  }
+
   it("right-click a host → Move to group → an existing group", async () => {
     mount();
-    fireEvent.contextMenu(row("cache"));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("Move to group")).toBeInTheDocument();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "prod" }));
+    const menu = await openMoveMenu("cache");
+    fireEvent.click(menu.getByRole("menuitem", { name: "prod" }));
 
     await waitFor(() => expect(updateHost).toHaveBeenCalledWith({ id: "4", group_name: "prod" }));
   });
 
   it("offers Remove from group only for a host that is in one", async () => {
     mount();
-    fireEvent.contextMenu(row("cache"));
-    expect(within(await screen.findByRole("menu")).queryByRole("menuitem", { name: /Remove from group/ })).toBeNull();
+    expect((await openMoveMenu("cache")).queryByRole("menuitem", { name: /Remove from group/ })).toBeNull();
     cleanup();
 
     mount();
-    fireEvent.contextMenu(row("web1"));
-    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /Remove from group/ }));
+    fireEvent.click((await openMoveMenu("web1")).getByRole("menuitem", { name: /Remove from group/ }));
     await waitFor(() => expect(updateHost).toHaveBeenCalledWith({ id: "1", group_name: null }));
   });
 
   it("New group… asks for a name, then moves the host into it", async () => {
     const user = userEvent.setup();
     mount();
-    fireEvent.contextMenu(row("nas"));
-    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /New group/ }));
+    fireEvent.click((await openMoveMenu("nas")).getByRole("menuitem", { name: /New group/ }));
 
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByRole("textbox"), "home");
@@ -192,11 +196,33 @@ describe("Drawer — moving hosts into groups", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /Delete \d/ })).toBeNull());
   });
 
+  it("keeps the group list behind one row, so the host's own actions stay together", async () => {
+    mount();
+    fireEvent.contextMenu(row("cache"));
+    const menu = within(await screen.findByRole("menu"));
+    // Closed: no group names in the top-level menu at all.
+    expect(menu.queryByRole("menuitem", { name: "prod" })).toBeNull();
+    const labels = menu.getAllByRole("menuitem").map((b) => b.textContent);
+    expect(labels).toEqual(["Connect", "Edit", "Duplicate", "Move to group", "Delete"]);
+  });
+
+  it("the toolbar's Move to group button lists the groups directly", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.keyboard("{Control>}");
+    await user.click(row("cache"));
+    await user.click(row("nas"));
+    await user.keyboard("{/Control}");
+    await user.click(await screen.findByRole("button", { name: "Move to group" }));
+    // The button already says what it does; one more row would be a
+    // click for nothing.
+    expect(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "test" })).toBeInTheDocument();
+  });
+
   it("a failed move is reported, not swallowed", async () => {
     (updateHost as Mock).mockRejectedValueOnce(new Error("disk full"));
     mount();
-    fireEvent.contextMenu(row("cache"));
-    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "prod" }));
+    fireEvent.click((await openMoveMenu("cache")).getByRole("menuitem", { name: "prod" }));
     expect(await screen.findByText(/Could not move "cache"/)).toBeInTheDocument();
   });
 });
