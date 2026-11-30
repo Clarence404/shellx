@@ -24,8 +24,10 @@ function snap(over: {
     network: [],
     processes: [],
     disks: (over.disks ?? [["/", 10]]).map(([target, usePct]) => ({
-      target, sizeMb: 100, usedMb: usePct, availMb: 100 - usePct, usePct, inodePct: null,
+      source: `/dev/sda${target.length}`, target,
+      sizeMb: 100, usedMb: usePct, availMb: 100 - usePct, usePct, inodePct: null,
     })),
+    diskTotals: { sizeMb: 0, usedMb: 0, availMb: 0, usePct: 0 },
     diskIo: { readBytesPerSec: 0, writeBytesPerSec: 0 },
     deviceIo: [],
     system: {

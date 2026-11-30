@@ -42,6 +42,9 @@ export function KpiRow({
   const swapping = latest.paging.swapInPerSec >= 1 || latest.paging.swapOutPerSec >= 1;
   const net = netRate(latest);
   const io = latest.diskIo;
+  // Whole numbers: the tile has room for a glance, not a measurement.
+  const gbShort = (mb: number) =>
+    mb >= 1_048_576 ? `${(mb / 1_048_576).toFixed(1)}T` : `${Math.round(mb / 1024)}G`;
 
   const defs: KpiDef[] = [
     {
@@ -74,7 +77,12 @@ export function KpiRow({
       key: "disk", label: t("Disk I/O"),
       value: fmtRateShort(io.readBytesPerSec + io.writeBytesPerSec).v,
       unit: fmtRateShort(io.readBytesPerSec + io.writeBytesPerSec).u,
-      sub: `R ${fmtRateShort(io.readBytesPerSec).v} · W ${fmtRateShort(io.writeBytesPerSec).v}`,
+      // Capacity rather than the read/write split: the tile's own
+      // number is already the I/O rate, and "how full is this machine"
+      // had no place on the overview at all.
+      sub: latest.diskTotals.sizeMb > 0
+        ? `${gbShort(latest.diskTotals.usedMb)}/${gbShort(latest.diskTotals.sizeMb)} ${t("used")}`
+        : `R ${fmtRateShort(io.readBytesPerSec).v} · W ${fmtRateShort(io.writeBytesPerSec).v}`,
       values: series(snapshots, (s) => s.diskIo.readBytesPerSec + s.diskIo.writeBytesPerSec),
       color: "var(--warn)", jump: "disk",
     },

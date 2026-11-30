@@ -13,6 +13,7 @@ function snap(ts: number, over: Partial<MonitorSnapshot> = {}): MonitorSnapshot 
     cpu: { totalPct: 5, corePct: [5], userPct: 3, systemPct: 1, iowaitPct: 1, stealPct: 0 },
     memory: { totalKb: 1000, availableKb: 700, usedKb: 300, cachedKb: 200, freeKb: 500, swapTotalKb: 0, swapUsedKb: 0 },
     network: [], processes: [proc(1), proc(2)], disks: [],
+    diskTotals: { sizeMb: 0, usedMb: 0, availMb: 0, usePct: 0 },
     diskIo: { readBytesPerSec: 0, writeBytesPerSec: 0 }, deviceIo: [],
     system: { hostname: "h", os: "", kernel: "", arch: "", uptimeSecs: 1, cpuModel: "", virt: "", hasDocker: false, dockerDenied: false },
     containers: [], containersLoaded: true, failedUnits: [],

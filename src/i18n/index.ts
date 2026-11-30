@@ -640,6 +640,7 @@ const zh: Record<string, string> = {
   "Switch to dark theme": "切换到深色主题",
   "Global tunnels view · coming soon": "全局隧道视图 · 敬请期待",
   "Total": "总计",
+  "used": "已用",
   "tunnel": "条隧道",
   "host offline": "主机未连接",
   "Running": "运行中",

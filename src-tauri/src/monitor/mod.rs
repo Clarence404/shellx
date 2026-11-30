@@ -115,6 +115,10 @@ pub struct MonitorSnapshot {
     pub network: Vec<NetworkInfo>,
     pub processes: Vec<ProcessRow>,
     pub disks: Vec<DiskMount>,
+    /// One line for "how big is this machine" — the per-mount rows
+    /// answer it only if you add them up in your head, and adding them
+    /// up naively is wrong.
+    pub disk_totals: DiskTotals,
     pub disk_io: DiskIo,
     /// Per-device I/O for this interval, busiest first. Empty on the
     /// first sample, when there is nothing to diff against.
@@ -137,6 +141,56 @@ pub struct MonitorSnapshot {
     /// Cumulative-since-boot figures, derived from the same /proc counters
     /// we already read for the per-second deltas.
     pub since_boot: SinceBoot,
+}
+
+/// Capacity across the host's real filesystems.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskTotals {
+    pub size_mb: u64,
+    pub used_mb: u64,
+    pub avail_mb: u64,
+    pub use_pct: u32,
+}
+
+/// Add up what a person means by "this machine's disk".
+///
+/// Not every row `df` prints: tmpfs and devtmpfs are RAM, and a squashfs
+/// loop is a snap package, permanently 100% full, which would drag the
+/// percentage up and the free space down for no reason. Only sources
+/// under `/dev/` count, minus the loops.
+///
+/// And not every row twice: a bind mount and a btrfs subvolume each
+/// report the whole device they live on, so counting both would double
+/// a machine's size. First mount of a device wins.
+///
+/// A host whose root is ZFS or NFS reports no `/dev/` source and so
+/// totals zero — the per-mount rows still show it, and a wrong total is
+/// worse than none.
+pub fn disk_totals(mounts: &[DiskMount]) -> DiskTotals {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut t = DiskTotals::default();
+    for m in mounts {
+        if !m.source.starts_with("/dev/") || m.source.starts_with("/dev/loop") {
+            continue;
+        }
+        if seen.contains(&m.source.as_str()) {
+            continue;
+        }
+        seen.push(&m.source);
+        t.size_mb += m.size_mb;
+        t.used_mb += m.used_mb;
+        t.avail_mb += m.avail_mb;
+    }
+    // Against size rather than used+avail: the reserved blocks only root
+    // may touch belong to neither, and df's own percentage counts them
+    // the same way.
+    t.use_pct = if t.size_mb > 0 {
+        ((t.used_mb as f64 / t.size_mb as f64) * 100.0).round() as u32
+    } else {
+        0
+    };
+    t
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -225,6 +279,10 @@ pub struct ProcessRow {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskMount {
+    /// The df "Filesystem" column. Kept because a capacity total has to
+    /// tell a real block device from tmpfs, and one device mounted
+    /// twice from two devices.
+    pub source: String,
     pub target: String,
     pub size_mb: u64,
     pub used_mb: u64,
@@ -708,7 +766,11 @@ fn parse_size_mb(s: &str) -> u64 {
         "G" => (n * 1_024.0) as u64,
         "M" => n as u64,
         "K" => (n / 1_024.0) as u64,
-        _ => s.parse::<f64>().unwrap_or(0.0) as u64 / 1_048_576,
+        // No suffix is the normal case: `df -P` reports 1K blocks, and
+        // this returns MB like every other arm. It used to divide by
+        // 1_048_576, which is GB — so a 96 GB root filesystem reached
+        // the disk page as "95 MB".
+        _ => s.parse::<f64>().unwrap_or(0.0) as u64 / 1_024,
     }
 }
 
@@ -720,6 +782,7 @@ fn parse_df(section: &str) -> Vec<DiskMount> {
             if p.len() < 6 { return None; }
             let use_pct: u32 = p[4].trim_end_matches('%').parse().unwrap_or(0);
             Some(DiskMount {
+                source: p[0].to_string(),
                 target: p[5].to_string(),
                 size_mb: parse_size_mb(p[1]),
                 used_mb: parse_size_mb(p[2]),
@@ -1136,6 +1199,7 @@ async fn run_monitor(conn_id: String, handle: RusshHandle, app: AppHandle, inter
         tcp.retrans_pct = retrans;
         let mut disks = parse_df(extract_section(&output, "DF"));
         merge_inodes(&mut disks, extract_section(&output, "DFI"));
+        let totals = disk_totals(&disks);
 
         let snapshot = MonitorSnapshot {
             connection_id: conn_id.clone(),
@@ -1145,6 +1209,7 @@ async fn run_monitor(conn_id: String, handle: RusshHandle, app: AppHandle, inter
             network,
             processes: parse_ps(extract_section(&output, "PS")),
             disks,
+            disk_totals: totals,
             disk_io,
             device_io,
             system:    SystemInfo {
@@ -1438,5 +1503,83 @@ tmpfs - - - - /run");
         assert_eq!(m.available_kb, 5400, "not the 500 kB of free");
         assert_eq!(m.used_kb, 2600, "total minus available");
         assert_eq!(m.swap_used_kb, 1600);
+    }
+}
+
+#[cfg(test)]
+mod disk_total_tests {
+    use super::{disk_totals, parse_df};
+
+    /// What `df -Pl` really prints on an Ubuntu box with snaps: RAM
+    /// filesystems, a dozen squashfs loops, and the root device mounted
+    /// a second time for a bind.
+    const DF: &str = "Filesystem     1024-blocks     Used Available Capacity Mounted on
+tmpfs               803388     2104    801284       1% /run
+/dev/sda2        100561780 49912212  45495016      53% /
+tmpfs              4016932        0   4016932       0% /dev/shm
+tmpfs                 5120        4      5116       1% /run/lock
+/dev/sda1          1098632     6220   1092412       1% /boot/efi
+/dev/loop0           65536    65536         0     100% /snap/core20/2318
+/dev/loop1          128128   128128         0     100% /snap/docker/2915
+/dev/sda2        100561780 49912212  45495016      53% /var/lib/docker/overlay
+tmpfs               803384       12    803372       1% /run/user/0
+";
+
+    #[test]
+    fn a_1k_block_count_reads_as_megabytes() {
+        use super::parse_size_mb;
+        // Regression: `df -P` prints 1K blocks with no suffix, and the
+        // no-suffix arm divided by 1_048_576 — gigabytes under a name
+        // that says megabytes, so every size on the disk page was a
+        // thousandth of itself.
+        assert_eq!(parse_size_mb("100561780"), 98204);
+        assert_eq!(parse_size_mb("1048576"), 1024);
+        // The suffixed arms already agreed on MB; they still do.
+        assert_eq!(parse_size_mb("1G"), 1024);
+        assert_eq!(parse_size_mb("512M"), 512);
+        assert_eq!(parse_size_mb("2T"), 2_097_152);
+    }
+
+    #[test]
+    fn adds_up_the_real_filesystems() {
+        let t = disk_totals(&parse_df(DF));
+        // sda2 (98217 MB) + sda1 (1073 MB), each counted once.
+        assert_eq!(t.size_mb, 98204 + 1072);
+        assert_eq!(t.used_mb, 48742 + 6);
+    }
+
+    #[test]
+    fn ram_filesystems_are_not_disk() {
+        let t = disk_totals(&parse_df(DF));
+        // The four tmpfs rows hold ~4.7 GB between them; none of it is
+        // on a disk, and /dev/shm sitting empty would flatter the total.
+        assert!(t.size_mb < 100_000);
+    }
+
+    #[test]
+    fn a_snap_does_not_make_the_disk_look_full() {
+        let t = disk_totals(&parse_df(DF));
+        // Every squashfs loop is 100% used by construction.
+        assert_eq!(t.use_pct, 49);
+    }
+
+    #[test]
+    fn one_device_mounted_twice_is_one_device() {
+        let t = disk_totals(&parse_df(DF));
+        let without_bind: Vec<_> = parse_df(DF).into_iter()
+            .filter(|m| m.target != "/var/lib/docker/overlay").collect();
+        assert_eq!(t, disk_totals(&without_bind));
+    }
+
+    #[test]
+    fn a_host_with_no_block_devices_totals_nothing() {
+        // ZFS and NFS report a pool or an export, not /dev/something.
+        let df = "Filesystem 1024-blocks Used Available Capacity Mounted on
+rpool/ROOT 100000000 50000000 50000000 50% /
+";
+        let t = disk_totals(&parse_df(df));
+        assert_eq!(t.size_mb, 0);
+        // Zero size must not divide: a wrong percentage is worse than none.
+        assert_eq!(t.use_pct, 0);
     }
 }

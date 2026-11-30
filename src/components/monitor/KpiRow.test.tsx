@@ -4,12 +4,17 @@ import { describe, it, expect, vi } from "vitest";
 import { KpiRow } from "./KpiRow";
 import type { MonitorSnapshot } from "../../types/monitor";
 
-function snap(): MonitorSnapshot {
+function snap(over: Partial<MonitorSnapshot> = {}): MonitorSnapshot {
+  return { ...base(), ...over };
+}
+
+function base(): MonitorSnapshot {
   return {
     connectionId: "c1", ts: 1000,
     cpu: { totalPct: 5, corePct: [5, 5], userPct: 3, systemPct: 1, iowaitPct: 1, stealPct: 0 },
     memory: { totalKb: 8000, availableKb: 5400, usedKb: 2600, cachedKb: 4100, freeKb: 500, swapTotalKb: 4000, swapUsedKb: 1600 },
     network: [], processes: [], disks: [],
+    diskTotals: { sizeMb: 0, usedMb: 0, availMb: 0, usePct: 0 },
     diskIo: { readBytesPerSec: 0, writeBytesPerSec: 0 }, deviceIo: [],
     system: { hostname: "h", os: "", kernel: "", arch: "", uptimeSecs: 1, cpuModel: "", virt: "", hasDocker: false, dockerDenied: false },
     containers: [], containersLoaded: true, failedUnits: [],
@@ -61,5 +66,30 @@ describe("the KPI tiles are navigation", () => {
     render(<KpiRow snapshots={[s]} onJump={vi.fn()} />);
     expect(screen.getByText(/swap/)).toBeInTheDocument();
     expect(screen.getByText(/540/)).toBeInTheDocument();
+  });
+});
+
+describe("the disk tile shows capacity, not the read/write split", () => {
+  it("says how full the machine is", () => {
+    render(<KpiRow snapshots={[snap({
+      diskTotals: { sizeMb: 98204, usedMb: 48742, availMb: 45503, usePct: 50 },
+    })]} onJump={() => {}} />);
+    // "how big is this host" had no place on the overview at all; the
+    // tile's own number is already the I/O rate.
+    expect(screen.getByText(/48G\/96G/)).toBeInTheDocument();
+  });
+
+  it("falls back to read and write when capacity is unknown", () => {
+    // A host whose root is ZFS reports no /dev/ source, so there is no
+    // honest total to show.
+    render(<KpiRow snapshots={[snap()]} onJump={() => {}} />);
+    expect(screen.getByText(/^R /)).toBeInTheDocument();
+  });
+
+  it("switches to terabytes rather than printing five digits", () => {
+    render(<KpiRow snapshots={[snap({
+      diskTotals: { sizeMb: 4_194_304, usedMb: 2_097_152, availMb: 2_097_152, usePct: 50 },
+    })]} onJump={() => {}} />);
+    expect(screen.getByText(/2\.0T\/4\.0T/)).toBeInTheDocument();
   });
 });
