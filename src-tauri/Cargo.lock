@@ -5277,6 +5277,7 @@ name = "shellx"
 version = "0.37.1"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "bytes",
  "chrono",
  "directories",

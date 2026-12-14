@@ -20,6 +20,7 @@ pub mod settings;
 pub mod sftp;
 pub mod snippets;
 pub mod sshconfig;
+pub mod stream;
 pub mod transfer;
 pub mod tunnels;
 
@@ -28,7 +29,7 @@ use crate::protocol::{AuthConfig, AuthMethod};
 use crate::session::manager::SessionManager;
 use crate::session::{ConnectionInfo, SessionId};
 use crate::store::TunnelStore;
-use events::{ClosedEvent, DataEvent, EV_CLOSED, EV_DATA};
+use events::{ClosedEvent, EV_CLOSED};
 use serde::Deserialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
@@ -260,9 +261,7 @@ pub async fn open_connection(
     let mut rx = mgr.subscribe(id).await?;
     let app_clone = app.clone();
     tokio::spawn(async move {
-        while let Some(chunk) = rx.recv().await {
-            let _ = app_clone.emit(EV_DATA, DataEvent { id, data: chunk });
-        }
+        crate::ipc::stream::pump(&app_clone, id, &mut rx).await;
         crate::log_info!(
             crate::logs::categories::SESSION,
             "session stream ended",
@@ -338,9 +337,7 @@ pub async fn reconnect_connection(
     let mut rx = mgr.subscribe(id).await?;
     let app_clone = app.clone();
     tokio::spawn(async move {
-        while let Some(chunk) = rx.recv().await {
-            let _ = app_clone.emit(EV_DATA, DataEvent { id, data: chunk });
-        }
+        crate::ipc::stream::pump(&app_clone, id, &mut rx).await;
         let _ = app_clone.emit(EV_CLOSED, ClosedEvent { id, reason: "eof".into() });
     });
     Ok(info)
@@ -401,4 +398,17 @@ pub async fn close_connection(args: CloseArgs, mgr: State<'_, SessionManager>) -
 #[tauri::command]
 pub async fn list_sessions(mgr: State<'_, SessionManager>) -> Result<Vec<ConnectionInfo>> {
     Ok(mgr.list().await)
+}
+
+#[derive(Deserialize)]
+pub struct SessionAckArgs {
+    pub id: SessionId,
+    pub bytes: usize,
+}
+
+/// The frontend has processed this many bytes of a session's output.
+/// Fire-and-forget: it only ever lets the stream run faster.
+#[tauri::command]
+pub fn session_ack(args: SessionAckArgs) {
+    stream::ack(args.id, args.bytes);
 }

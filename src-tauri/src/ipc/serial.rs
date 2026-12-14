@@ -7,7 +7,7 @@ use crate::protocol::serial::SerialSpec;
 use crate::session::manager::SessionManager;
 use crate::session::ConnectionInfo;
 use crate::store::{NewSerialProfile, SerialProfile, SerialProfileStore, SerialProfileUpdate};
-use events::{ClosedEvent, DataEvent, EV_CLOSED, EV_DATA};
+use events::{ClosedEvent, EV_CLOSED};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
@@ -175,9 +175,7 @@ pub async fn open_serial_session(
     let mut rx = mgr.subscribe(id).await?;
     let app_clone = app.clone();
     tokio::spawn(async move {
-        while let Some(chunk) = rx.recv().await {
-            let _ = app_clone.emit(EV_DATA, DataEvent { id, data: chunk });
-        }
+        crate::ipc::stream::pump(&app_clone, id, &mut rx).await;
         crate::log_info!(
             crate::logs::categories::SESSION, "serial session closed",
             "session": id.to_string(),

@@ -22,6 +22,11 @@ export const openShell = (id: ConnectionId): Promise<void> =>
 export const writeSessionInput = (id: ConnectionId, data: number[]): Promise<void> =>
   invoke<void>("write_session_input", { args: { id, data } });
 
+/** Tell the backend this many bytes of a session's output have been
+ *  processed, so it may send more. See src-tauri/src/ipc/stream.rs. */
+export const sessionAck = (id: ConnectionId, bytes: number): Promise<void> =>
+  invoke<void>("session_ack", { args: { id, bytes } });
+
 export const resizeSession = (id: ConnectionId, cols: number, rows: number): Promise<void> =>
   invoke<void>("resize_session", { args: { id, cols, rows } });
 

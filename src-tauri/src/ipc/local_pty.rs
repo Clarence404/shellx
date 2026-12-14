@@ -4,7 +4,7 @@ use crate::error::Result;
 use crate::session::manager::SessionManager;
 use crate::session::{ConnectionInfo, SessionId};
 use crate::settings::SettingsStore;
-use events::{ClosedEvent, DataEvent, EV_CLOSED, EV_DATA};
+use events::{ClosedEvent, EV_CLOSED};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
@@ -162,9 +162,7 @@ pub async fn open_local_terminal(
     let mut rx = mgr.subscribe(id).await?;
     let app_clone = app.clone();
     tokio::spawn(async move {
-        while let Some(chunk) = rx.recv().await {
-            let _ = app_clone.emit(EV_DATA, DataEvent { id, data: chunk });
-        }
+        crate::ipc::stream::pump(&app_clone, id, &mut rx).await;
         crate::log_info!(
             crate::logs::categories::SESSION, "local terminal exited",
             "session": id.to_string(),

@@ -13,6 +13,7 @@ import {
 import "@xterm/xterm/css/xterm.css";
 import { onSessionClosed } from "../ipc/events";
 import { subscribeSession } from "../state/sessionStream";
+import { ackSessionBytes } from "../state/sessionAck";
 import { writeSessionInput, resizeSession } from "../ipc/commands";
 import { attachCommandSuggest } from "../terminal/suggest";
 import type { SessionId } from "../types/session";
@@ -279,6 +280,16 @@ export function TerminalView({ sessionId, serialIo, onReconnect }: {
     //   user switches to the Hosts view).
     let firstFitDone = false;
     const pendingBytes: Uint8Array[] = [];
+    // Session output, acknowledged once xterm has actually parsed it —
+    // not when it arrives. The backend holds the rest back until then,
+    // so a flood can never queue more here than the next frame can take,
+    // and what still renders after a Ctrl+C is a moment's worth, not
+    // megabytes. Bytes parked before the first fit are acknowledged when
+    // they are finally written, which quietly throttles a terminal that
+    // is not on screen yet.
+    const writeOutput = (chunk: Uint8Array) => {
+      term.write(chunk, () => ackSessionBytes(sessionId, chunk.length));
+    };
 
     // FitAddon picks rows as floor(available / cellHeight), but the height
     // a row actually paints at can be a fraction taller than the value
@@ -313,7 +324,7 @@ export function TerminalView({ sessionId, serialIo, onReconnect }: {
       if (!hostRef.current || hostRef.current.offsetHeight <= 0) return;
       doFit();
       firstFitDone = true;
-      for (const chunk of pendingBytes) term.write(chunk);
+      for (const chunk of pendingBytes) writeOutput(chunk);
       pendingBytes.length = 0;
     };
     // Defer one rAF so xterm's own renderer rAF-init completes first;
@@ -407,7 +418,7 @@ export function TerminalView({ sessionId, serialIo, onReconnect }: {
       // container has a real width. tryInitialFit() flushes them once
       // the ResizeObserver fires with non-zero dimensions.
       if (!firstFitDone) pendingBytes.push(chunk);
-      else term.write(chunk);
+      else writeOutput(chunk);
     });
 
     // onSessionClosed still fires per-view — it's a one-shot terminal

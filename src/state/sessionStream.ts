@@ -24,6 +24,14 @@ const buffers = new Map<ConnectionId, Uint8Array[]>();
 
 let installed = false;
 
+/** One pass over the string; `atob` does the base64 work natively. */
+export function decodeBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 /**
  * Wire the one-and-only `session:data` listener. Call once from App's
  * mount effect. Idempotent — repeated calls no-op.
@@ -33,7 +41,7 @@ export function installSessionStream(): void {
   installed = true;
 
   void onSessionData(({ id, data }) => {
-    const chunk = new Uint8Array(data);
+    const chunk = decodeBase64(data);
     const consumer = subscribers.get(id);
     if (consumer) {
       consumer(chunk);

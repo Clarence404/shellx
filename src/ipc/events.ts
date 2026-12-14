@@ -3,7 +3,8 @@ import type { ConnectionId } from "../types/connection";
 
 export interface DataEvent {
   id: ConnectionId;
-  data: number[];
+  /** Base64 — see src-tauri/src/ipc/stream.rs for why not a number array. */
+  data: string;
 }
 
 export interface ClosedEvent {

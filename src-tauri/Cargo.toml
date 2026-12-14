@@ -41,6 +41,7 @@ thiserror = "1"
 # backend instead of aws-lc-rs.
 russh = { version = "0.62.5", default-features = false, features = ["ring", "flate2", "rsa"] }
 russh-sftp = "2"
+base64 = "0.22"
 uuid = { version = "1", features = ["v4", "serde"] }
 portable-pty = "0.8"
 bytes = "1"
