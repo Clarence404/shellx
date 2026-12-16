@@ -42,16 +42,6 @@ thiserror = "1"
 russh = { version = "0.62.5", default-features = false, features = ["ring", "flate2", "rsa"] }
 russh-sftp = "2"
 base64 = "0.22"
-# Importing saved sessions from other SSH clients (src/clients): each stores
-# its passwords with a fixed, documented obfuscation scheme we reverse to
-# recover the user's own secrets into our keychain. Versions pinned to what
-# the lockfile already carries transitively, so adding them downloads nothing.
-aes = "0.8"
-des = "0.9"
-cbc = "0.1"
-cipher = { version = "0.4", features = ["block-padding"] }
-md5 = "0.8"
-sha1 = "0.10"
 uuid = { version = "1", features = ["v4", "serde"] }
 portable-pty = "0.8"
 bytes = "1"
