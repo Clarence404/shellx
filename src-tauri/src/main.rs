@@ -130,6 +130,8 @@ fn main() {
             ipc::hosts::keychain_available,
             ipc::keys::keys_discover,
             ipc::sshconfig::ssh_config_scan,
+            ipc::client_import::client_import_detect,
+            ipc::client_import::client_import_scan,
             ipc::ftp::ftp_host_list,
             ipc::ftp::ftp_host_save,
             ipc::ftp::ftp_host_update,

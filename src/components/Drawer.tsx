@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, ChevronsLeft, Import, Trash2, Search, X, Check, FolderPlus, FolderInput } from "lucide-react";
+import { Plus, ChevronsLeft, Import, Trash2, Search, X, Check, FolderPlus, FolderInput, Boxes } from "lucide-react";
 import { HostRow } from "./HostRow";
 import { HostGroupHeader } from "./HostGroupHeader";
 import { GroupNameDialog } from "./GroupNameDialog";
@@ -24,11 +24,12 @@ interface Props {
   view: RailView;
   onNewConnection?: () => void;
   onImportConfig?: () => void;
+  onImportClient?: () => void;
   onEditHost?: (host: HostInfo) => void;
   onConnectHost?: (host: HostInfo, forceNew?: boolean) => void;
 }
 
-export function Drawer({ view, onNewConnection, onImportConfig, onEditHost, onConnectHost }: Props) {
+export function Drawer({ view, onNewConnection, onImportConfig, onImportClient, onEditHost, onConnectHost }: Props) {
   const t = useT();
   const hosts = useHostsStore((s) => s.hosts);
   const deleteHostById = useHostsStore((s) => s.deleteHostById);
@@ -475,6 +476,20 @@ export function Drawer({ view, onNewConnection, onImportConfig, onEditHost, onCo
                 display: "flex", alignItems: "center", justifyContent: "center",
               }}>
               <Import size={16} strokeWidth={2} />
+            </button>
+          )}
+          {onImportClient && (
+            <button
+              aria-label={t("Import from another client")}
+              title={t("Import from another client")}
+              onClick={onImportClient}
+              style={{
+                flexShrink: 0, width: 40, height: 34, borderRadius: 6,
+                background: "var(--panel-2)", color: "var(--text-2)",
+                border: "1px solid var(--border)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+              }}>
+              <Boxes size={16} strokeWidth={2} />
             </button>
           )}
         </div>

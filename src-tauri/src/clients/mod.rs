@@ -16,13 +16,16 @@
 //! recovered password or write it anywhere but the keychain the user is
 //! importing into.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub mod finalshell;
+pub mod mobaxterm;
 pub mod putty;
+pub mod securecrt;
+pub mod xshell;
 
 /// Which third-party client a scan targets.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Client {
     FinalShell,
@@ -106,4 +109,75 @@ impl ImportScan {
             skipped: Vec::new(),
         }
     }
+}
+
+/// Scan one client's default storage. An `explicit` path overrides the
+/// default (for a hand-picked file/dir in the UI); clients whose data lives
+/// in the registry ignore it.
+pub fn scan(client: Client, explicit: Option<&std::path::Path>) -> ImportScan {
+    match client {
+        Client::FinalShell => {
+            let dir = explicit
+                .map(|p| p.to_path_buf())
+                .or_else(finalshell::default_dir);
+            match dir {
+                Some(d) => finalshell::scan(&d),
+                None => ImportScan::empty(client),
+            }
+        }
+        Client::Putty => putty::scan(),
+        Client::Xshell => {
+            let dir = explicit.map(|p| p.to_path_buf()).or_else(xshell::default_dir);
+            match dir {
+                Some(d) => xshell::scan(&d),
+                None => ImportScan::empty(client),
+            }
+        }
+        Client::SecureCrt => {
+            let dir = explicit.map(|p| p.to_path_buf()).or_else(securecrt::default_dir);
+            match dir {
+                Some(d) => securecrt::scan(&d),
+                None => ImportScan::empty(client),
+            }
+        }
+        Client::MobaXterm => {
+            let file = explicit.map(|p| p.to_path_buf()).or_else(mobaxterm::default_file);
+            match file {
+                Some(f) => mobaxterm::scan(&f),
+                None => ImportScan::empty(client),
+            }
+        }
+    }
+}
+
+/// Whether a client has anything to offer, cheap enough to run for all of
+/// them when the import dialog opens. `hosts` is the count that survived the
+/// scan, so the UI can grey out a client with zero importable sessions.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientPresence {
+    pub client: Client,
+    pub found: bool,
+    pub hosts: usize,
+}
+
+/// Run every client's scan and report what each turned up.
+pub fn detect() -> Vec<ClientPresence> {
+    [
+        Client::FinalShell,
+        Client::Putty,
+        Client::Xshell,
+        Client::MobaXterm,
+        Client::SecureCrt,
+    ]
+    .into_iter()
+    .map(|client| {
+        let s = scan(client, None);
+        ClientPresence {
+            client,
+            found: s.found,
+            hosts: s.hosts.len(),
+        }
+    })
+    .collect()
 }

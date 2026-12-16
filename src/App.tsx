@@ -20,6 +20,7 @@ import { toggleRail } from "./state/paneRail";
 import { SessionSurfaces } from "./components/SessionSurfaces";
 import { ConnectDialog } from "./components/ConnectDialog";
 import { SshConfigImport } from "./components/SshConfigImport";
+import { ClientImport } from "./components/ClientImport";
 import { FtpView } from "./components/FtpView";
 import { SerialView } from "./components/SerialView";
 import { CommandPalette } from "./components/CommandPalette";
@@ -110,6 +111,7 @@ export function App() {
     | null
   >(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [clientImportOpen, setClientImportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   // In-app error banner. Replaces window.alert() which uses the OS's
@@ -596,6 +598,7 @@ export function App() {
         }}
         onNewConnection={() => setDialog({ mode: "create" })}
         onImportConfig={() => setImportOpen(true)}
+        onImportClient={() => setClientImportOpen(true)}
         onNewLocalTerminal={() => void handleNewLocalTerminal()}
         onEditHost={(host) => setDialog({ mode: "edit", initial: host })}
         onConnectHost={(host, forceNew) => void handleConnectSavedHost(host, forceNew)}
@@ -698,6 +701,7 @@ export function App() {
         }}
       />
       <SshConfigImport open={importOpen} onClose={() => setImportOpen(false)} />
+      <ClientImport open={clientImportOpen} onClose={() => setClientImportOpen(false)} />
       <ConnectDialog
         open={dialog !== null}
         mode={dialog?.mode ?? "create"}

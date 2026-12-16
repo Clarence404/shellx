@@ -213,6 +213,10 @@ const zh: Record<string, string> = {
   // Drawer / host list
   "New connection": "新建连接",
   "Import from SSH config": "从 SSH 配置导入",
+  "Import from another client": "从其他客户端导入",
+  "No sessions found": "没有找到会话",
+  "set password after": "导入后补密码",
+  "password": "密码",
   "Reading": "读取中",
   "No SSH config file found": "未找到 SSH 配置文件",
   "No importable hosts in this file": "该文件中没有可导入的主机",
