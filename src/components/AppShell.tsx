@@ -14,6 +14,7 @@ interface Props {
   onTabsClose?: (ids: string[]) => void;
   onNewConnection?: () => void;
   onImportConfig?: () => void;
+  onImportClient?: () => void;
   onNewLocalTerminal?: () => void;
   onRename?: (id: string, title: string) => void;
   onEditHost?: (host: HostInfo) => void;
@@ -36,6 +37,7 @@ export function AppShell({
   onTabsClose,
   onNewConnection,
   onImportConfig,
+  onImportClient,
   onNewLocalTerminal,
   onRename,
   onEditHost,
@@ -63,6 +65,7 @@ export function AppShell({
         <Drawer view={view}
           onNewConnection={onNewConnection}
           onImportConfig={onImportConfig}
+          onImportClient={onImportClient}
           onEditHost={onEditHost}
           onConnectHost={onConnectHost} />
         <main style={{ flex: 1, minWidth: 0, overflow: "hidden",

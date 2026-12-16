@@ -20,6 +20,7 @@ import { toggleRail } from "./state/paneRail";
 import { SessionSurfaces } from "./components/SessionSurfaces";
 import { ConnectDialog } from "./components/ConnectDialog";
 import { SshConfigImport } from "./components/SshConfigImport";
+import { ClientImport } from "./components/ClientImport";
 import { FtpView } from "./components/FtpView";
 import { SerialView } from "./components/SerialView";
 import { CommandPalette } from "./components/CommandPalette";
@@ -110,6 +111,7 @@ export function App() {
     | null
   >(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [clientImportOpen, setClientImportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [snippetsOpen, setSnippetsOpen] = useState(false);
   // In-app error banner. Replaces window.alert() which uses the OS's
@@ -382,21 +384,30 @@ export function App() {
         e.preventDefault();
         toggleRail();
       }
-      // Ctrl+1..4 jumps the focused pane straight to an activity —
-      // Ctrl+digit produces no character in a terminal, so it cannot
-      // collide with what the shell is reading. Shift is the rail chord
-      // above, so a plain modifier only.
-      if (mod && !e.shiftKey && !e.altKey && e.key >= "1" && e.key <= "4") {
+      // Ctrl+1..5 jumps the left activity rail — Hosts/Files/Tunnels/FTP/
+      // Serial, in rail order. Ctrl+digit produces no character in a
+      // terminal, so it cannot collide with what the shell is reading.
+      // Shift is the rail-fold chord above, so a plain modifier only.
+      if (mod && !e.shiftKey && !e.altKey && e.key >= "1" && e.key <= "5") {
+        const order = ["hosts", "files", "tunnels", "ftp", "serial"] as const;
+        const wanted = order[Number(e.key) - 1];
+        if (!wanted) return;
+        e.preventDefault();
+        useSessions.getState().setRailView(wanted);
+      }
+      // Ctrl+Shift+1..4 switches the focused pane's own view — Terminal /
+      // Files / Tunnels / Monitor, whatever that host offers. Holding Shift
+      // turns the digit into its shifted symbol, so this matches on e.code
+      // (Digit1…Digit4) rather than e.key. Needs an active host session; with
+      // none, the key is left for whoever else wants it.
+      if (mod && e.shiftKey && !e.altKey && /^Digit[1-4]$/.test(e.code)) {
         const { activeId, sessions, activeActivity } = useSessions.getState();
         if (!activeId) return;
         const session = sessions.find((x) => x.id === activeId);
-        const mode = useHostsStore.getState().hosts
+        const hostMode = useHostsStore.getState().hosts
           .find((h) => h.id === (session?.host_id ?? ""))?.connection_mode ?? "terminal_only";
-        const options = activitiesFor(session, mode);
-        const wanted = options[Number(e.key) - 1];
-        // Out of range for this session (a local shell, or Ctrl+4 on a
-        // host with three activities): leave the key to whoever else
-        // wants it rather than swallowing it.
+        const options = activitiesFor(session, hostMode);
+        const wanted = options[Number(e.code.slice(5)) - 1];
         if (!wanted || wanted.id === clampActivity(activeActivity[activeId], options)) return;
         e.preventDefault();
         useSessions.getState().setActivity(activeId, wanted.id);
@@ -604,6 +615,7 @@ export function App() {
         }}
         onNewConnection={() => setDialog({ mode: "create" })}
         onImportConfig={() => setImportOpen(true)}
+        onImportClient={() => setClientImportOpen(true)}
         onNewLocalTerminal={() => void handleNewLocalTerminal()}
         onEditHost={(host) => setDialog({ mode: "edit", initial: host })}
         onConnectHost={(host, forceNew) => void handleConnectSavedHost(host, forceNew)}
@@ -706,6 +718,7 @@ export function App() {
         }}
       />
       <SshConfigImport open={importOpen} onClose={() => setImportOpen(false)} />
+      <ClientImport open={clientImportOpen} onClose={() => setClientImportOpen(false)} />
       <ConnectDialog
         open={dialog !== null}
         mode={dialog?.mode ?? "create"}

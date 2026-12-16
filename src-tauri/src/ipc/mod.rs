@@ -2,6 +2,7 @@
 //! forwards each connection's byte stream to the frontend as events.
 
 pub mod bundle;
+pub mod client_import;
 pub mod config;
 pub mod dragout;
 pub mod events;

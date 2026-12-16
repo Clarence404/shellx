@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
-import { RefreshCw, FolderPlus, Plus, PlugZap, Unplug } from "lucide-react";
+import { RefreshCw, FolderPlus, Plus, PlugZap, Unplug, Link2, Link2Off } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRailFiles } from "../state/railFiles";
+import { useFollowTerminal } from "../state/followTerminal";
 import { useSessions } from "../state/sessions";
 import { useHostsStore } from "../state/hosts";
 import { useEditsStore } from "../state/edits";
 import { useSettingsStore } from "../state/settings";
 import {
-  sftpMkdir, sftpRename, sftpRemoveFile, sftpRemoveDirRecursive,
+  sftpMkdir, sftpRename, sftpRemoveFile, sftpRemoveDirRecursive, shellCwd,
 } from "../ipc/sftp";
 import { sftpUpload, sftpDownload, sftpUploadDir, sftpDownloadDir, newGesture } from "../ipc/transfers";
 import { localIsDir } from "../ipc/local";
@@ -137,6 +138,33 @@ export function RemotePane({ onNewConnection, onConnectSavedHost }: Props) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Follow the terminal. This view unmounts when the rail leaves Files, so
+  // a mount is also "the user just came back to Files" — the moment to
+  // catch up with wherever the shell walked while they were in a terminal
+  // tab. Re-probe on host change too. Pinned hosts (follow off) and probes
+  // that find nothing (no /proc, a local shell) leave the pane put.
+  const following = useFollowTerminal((s) => (rightHost ? !s.off[rightHost] : false));
+  useEffect(() => {
+    if (!rightHost || isDisconnected) return;
+    if (!useFollowTerminal.getState().following(rightHost)) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const cwd = await shellCwd(rightHost);
+        if (cancelled || !cwd) return;
+        if (useRailFiles.getState().rightPath !== cwd) {
+          await useRailFiles.getState().setRightPath(cwd);
+        }
+      } catch {
+        // No cwd to be had (no /proc, local shell, probe failed) — leave
+        // the pane where it is.
+      }
+    })();
+    return () => { cancelled = true; };
+    // `following` in deps so releasing the pin snaps straight to the
+    // terminal's cwd rather than waiting for the next mount.
+  }, [rightHost, isDisconnected, following]);
 
   // v0.5.7: unified drag-drop via Tauri's onDragDropEvent — handles
   // BOTH OS drops (paths.length > 0) AND internal pane-to-pane drags
@@ -325,6 +353,15 @@ export function RemotePane({ onNewConnection, onConnectSavedHost }: Props) {
         {/* gap:0 — the buttons' own padding is the spacing; the
             toolbar's gap made the pair look unrelated. */}
         <div style={{ display: "flex", alignItems: "center" }}>
+          <PaneToolbarButton
+            title={following
+              ? t("Following the terminal's directory")
+              : t("Pinned — not following the terminal")}
+            disabled={isDisconnected || !rightHost}
+            active={following}
+            onClick={() => { if (rightHost) useFollowTerminal.getState().toggle(rightHost); }}>
+            {(size) => (following ? <Link2 size={size} /> : <Link2Off size={size} />)}
+          </PaneToolbarButton>
           <PaneToolbarButton title="New folder"
             disabled={isDisconnected}
             onClick={async () => {

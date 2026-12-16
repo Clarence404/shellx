@@ -1,4 +1,5 @@
 pub mod bundle;
+pub mod clients;
 pub mod config_paths;
 pub mod error;
 pub mod ftp;
