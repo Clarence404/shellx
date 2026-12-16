@@ -312,6 +312,24 @@ describe("App shell", () => {
     expect(useSessions.getState().railView).toBe("hosts");
   });
 
+  it("Ctrl+Shift+1..4 switches the focused pane's own view", async () => {
+    mockHostsState.hosts = [DUMMY_HOST];
+    useSessions.setState({
+      sessions: [{ id: "s1", host_id: "dummy", kind: "ssh", state: "active" }],
+      activeId: "s1", activeActivity: {},
+    } as any);
+    render(<App />);
+    // Shift turns the digit into its shifted symbol, so key is "@"/"#" while
+    // code stays DigitN — the handler matches on code.
+    const chord = (code: string, key: string) => act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { code, key, ctrlKey: true, shiftKey: true, bubbles: true }));
+    });
+    await chord("Digit2", "@"); // terminal -> files
+    expect(useSessions.getState().activeActivity["s1"]).toBe("files");
+    await chord("Digit3", "#"); // files -> monitor
+    expect(useSessions.getState().activeActivity["s1"]).toBe("monitor");
+  });
+
   it("clicking the currently-active rail icon toggles the drawer", async () => {
     mockHostsState.hosts = [DUMMY_HOST];
     render(<App />);

@@ -395,6 +395,23 @@ export function App() {
         e.preventDefault();
         useSessions.getState().setRailView(wanted);
       }
+      // Ctrl+Shift+1..4 switches the focused pane's own view — Terminal /
+      // Files / Tunnels / Monitor, whatever that host offers. Holding Shift
+      // turns the digit into its shifted symbol, so this matches on e.code
+      // (Digit1…Digit4) rather than e.key. Needs an active host session; with
+      // none, the key is left for whoever else wants it.
+      if (mod && e.shiftKey && !e.altKey && /^Digit[1-4]$/.test(e.code)) {
+        const { activeId, sessions, activeActivity } = useSessions.getState();
+        if (!activeId) return;
+        const session = sessions.find((x) => x.id === activeId);
+        const hostMode = useHostsStore.getState().hosts
+          .find((h) => h.id === (session?.host_id ?? ""))?.connection_mode ?? "terminal_only";
+        const options = activitiesFor(session, hostMode);
+        const wanted = options[Number(e.code.slice(5)) - 1];
+        if (!wanted || wanted.id === clampActivity(activeActivity[activeId], options)) return;
+        e.preventDefault();
+        useSessions.getState().setActivity(activeId, wanted.id);
+      }
     };
     window.addEventListener("keydown", handler, true);
     return () => window.removeEventListener("keydown", handler, true);
