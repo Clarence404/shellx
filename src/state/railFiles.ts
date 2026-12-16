@@ -3,9 +3,10 @@ import type { LocalEntry } from "../types/local";
 import type { SftpEntry } from "../types/sftp";
 import type { ConnectionId } from "../types/connection";
 import { localListDir, localRealpath } from "../ipc/local";
-import { sftpListDir, sftpRealpath } from "../ipc/sftp";
+import { sftpListDir, sftpRealpath, shellCwd } from "../ipc/sftp";
 import { sftpUpload, sftpDownload, newGesture } from "../ipc/transfers";
 import { useSessions } from "./sessions";
+import { useFollowTerminal } from "./followTerminal";
 
 interface State {
   leftPath: string;
@@ -182,13 +183,26 @@ export const useRailFiles = create<State & Actions>((set, get) => ({
       // stamping that stale error onto the pane, fall back to "/" and let
       // loadRight own the error-reporting contract. If that ALSO fails,
       // loadRight sets rightError itself with a meaningful message.
-      let home = "/";
-      try {
-        home = await sftpRealpath(id, ".");
-      } catch {
-        // ignore — root fallback below
+      // Where the remote pane opens. When following (the default), start
+      // at the host's live shell cwd so the pane mirrors whatever the
+      // terminal was last looking at; a pinned host, or a probe that finds
+      // nothing (no /proc, local shell), falls back to resolving $HOME.
+      let target = "";
+      if (useFollowTerminal.getState().following(id)) {
+        try {
+          target = (await shellCwd(id)) ?? "";
+        } catch {
+          target = ""; // fall through to $HOME
+        }
       }
-      set({ rightPath: home });
+      if (!target) {
+        try {
+          target = await sftpRealpath(id, ".");
+        } catch {
+          target = "/"; // loadRight owns the error-reporting contract
+        }
+      }
+      set({ rightPath: target });
       persist(get());
       await get().loadRight();
     }

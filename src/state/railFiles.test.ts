@@ -1,5 +1,18 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useRailFiles } from "./railFiles";
+import { useSessions } from "./sessions";
+import { useFollowTerminal } from "./followTerminal";
+import * as sftp from "../ipc/sftp";
+
+vi.mock("../ipc/sftp", () => ({
+  shellCwd: vi.fn(),
+  sftpRealpath: vi.fn(),
+  sftpListDir: vi.fn(async () => []),
+  sftpMkdir: vi.fn(),
+  sftpRename: vi.fn(),
+  sftpRemoveFile: vi.fn(),
+  sftpRemoveDirRecursive: vi.fn(),
+}));
 
 describe("useRailFiles", () => {
   beforeEach(() => {
@@ -47,5 +60,50 @@ describe("useRailFiles", () => {
     expect(useRailFiles.getState().leftSelected).toEqual(["b", "c"]);
     useRailFiles.getState().toggleSelectLeft("b", true);
     expect(useRailFiles.getState().leftSelected).toEqual(["c"]);
+  });
+});
+
+describe("useRailFiles.setRightHost follows the terminal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useRailFiles.setState({
+      rightHost: null, rightPath: "",
+      rightEntries: [], rightLoading: false, rightError: null, rightSelected: [],
+    });
+    useFollowTerminal.setState({ off: {} });
+    useSessions.setState({
+      sessions: [{ id: "c1", host_id: "h1", state: "active" }],
+    } as any);
+  });
+
+  it("opens the remote pane at the shell cwd when following", async () => {
+    (sftp.shellCwd as any).mockResolvedValue("/var/log");
+    (sftp.sftpRealpath as any).mockResolvedValue("/root");
+    await useRailFiles.getState().setRightHost("c1");
+    expect(sftp.shellCwd).toHaveBeenCalledWith("c1");
+    expect(useRailFiles.getState().rightPath).toBe("/var/log");
+  });
+
+  it("falls back to $HOME when the probe finds nothing", async () => {
+    (sftp.shellCwd as any).mockResolvedValue(null);
+    (sftp.sftpRealpath as any).mockResolvedValue("/home/me");
+    await useRailFiles.getState().setRightHost("c1");
+    expect(useRailFiles.getState().rightPath).toBe("/home/me");
+  });
+
+  it("falls back to $HOME when the probe throws", async () => {
+    (sftp.shellCwd as any).mockRejectedValue(new Error("no /proc"));
+    (sftp.sftpRealpath as any).mockResolvedValue("/home/me");
+    await useRailFiles.getState().setRightHost("c1");
+    expect(useRailFiles.getState().rightPath).toBe("/home/me");
+  });
+
+  it("a pinned host skips the probe and resolves $HOME", async () => {
+    useFollowTerminal.setState({ off: { c1: true } });
+    (sftp.sftpRealpath as any).mockResolvedValue("/root");
+    await useRailFiles.getState().setRightHost("c1");
+    expect(sftp.shellCwd).not.toHaveBeenCalled();
+    expect(useRailFiles.getState().rightPath).toBe("/root");
   });
 });

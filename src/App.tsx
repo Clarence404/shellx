@@ -382,24 +382,16 @@ export function App() {
         e.preventDefault();
         toggleRail();
       }
-      // Ctrl+1..4 jumps the focused pane straight to an activity —
-      // Ctrl+digit produces no character in a terminal, so it cannot
-      // collide with what the shell is reading. Shift is the rail chord
-      // above, so a plain modifier only.
-      if (mod && !e.shiftKey && !e.altKey && e.key >= "1" && e.key <= "4") {
-        const { activeId, sessions, activeActivity } = useSessions.getState();
-        if (!activeId) return;
-        const session = sessions.find((x) => x.id === activeId);
-        const mode = useHostsStore.getState().hosts
-          .find((h) => h.id === (session?.host_id ?? ""))?.connection_mode ?? "terminal_only";
-        const options = activitiesFor(session, mode);
-        const wanted = options[Number(e.key) - 1];
-        // Out of range for this session (a local shell, or Ctrl+4 on a
-        // host with three activities): leave the key to whoever else
-        // wants it rather than swallowing it.
-        if (!wanted || wanted.id === clampActivity(activeActivity[activeId], options)) return;
+      // Ctrl+1..5 jumps the left activity rail — Hosts/Files/Tunnels/FTP/
+      // Serial, in rail order. Ctrl+digit produces no character in a
+      // terminal, so it cannot collide with what the shell is reading.
+      // Shift is the rail-fold chord above, so a plain modifier only.
+      if (mod && !e.shiftKey && !e.altKey && e.key >= "1" && e.key <= "5") {
+        const order = ["hosts", "files", "tunnels", "ftp", "serial"] as const;
+        const wanted = order[Number(e.key) - 1];
+        if (!wanted) return;
         e.preventDefault();
-        useSessions.getState().setActivity(activeId, wanted.id);
+        useSessions.getState().setRailView(wanted);
       }
     };
     window.addEventListener("keydown", handler, true);

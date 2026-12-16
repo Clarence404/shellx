@@ -25,6 +25,11 @@ vi.mock("./ipc/events", () => ({
 vi.mock("./components/TerminalView", () => ({ TerminalView: () => null }));
 vi.mock("./components/FileBrowserView", () => ({ FileBrowserView: () => null }));
 vi.mock("./components/LocalPane", () => ({ LocalPane: () => null }));
+// FTP and Serial views load their lists over IPC on mount; the rail-switch
+// test only cares that the view changes, so stub them to keep the Tauri-less
+// test env from logging unhandled IPC rejections.
+vi.mock("./components/FtpView", () => ({ FtpView: () => null }));
+vi.mock("./components/SerialView", () => ({ SerialView: () => null }));
 // Titlebar calls getCurrentWindow() on mount to read isMaximized() and attach
 // a resize listener; that hits Tauri's IPC bridge which isn't available under
 // jsdom. Stub with a plain header so App-level tests can still assert on
@@ -287,6 +292,24 @@ describe("App shell", () => {
     });
     // Drawer should still be present — Ctrl+B alone did nothing
     expect(screen.getByRole("complementary", { name: "drawer" })).toBeInTheDocument();
+  });
+
+  it("Ctrl+1..5 switches the left activity rail in order", async () => {
+    mockHostsState.hosts = [DUMMY_HOST];
+    render(<App />);
+    const press = (key: string) => act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true }));
+    });
+    await press("2");
+    expect(useSessions.getState().railView).toBe("files");
+    await press("3");
+    expect(useSessions.getState().railView).toBe("tunnels");
+    await press("4");
+    expect(useSessions.getState().railView).toBe("ftp");
+    await press("5");
+    expect(useSessions.getState().railView).toBe("serial");
+    await press("1");
+    expect(useSessions.getState().railView).toBe("hosts");
   });
 
   it("clicking the currently-active rail icon toggles the drawer", async () => {
