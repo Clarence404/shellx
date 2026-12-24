@@ -70,52 +70,56 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the copy button", () => {
-  it("copies the local address on a left click", async () => {
+  const SSH_CMD =
+    "ssh -L 0.0.0.0:15432:db.internal:5432 -i /home/me/.ssh/id_ed25519 ec2-user@10.0.0.9";
+
+  it("opens a menu offering both the address and the ssh command", async () => {
     const user = setupUser();
     renderCard();
-    await user.click(screen.getByRole("button", { name: /Copy local address/ }));
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    expect(screen.getByText("Local address")).toBeInTheDocument();
+    expect(screen.getByText("ssh command")).toBeInTheDocument();
+  });
+
+  it("copies the local address when that row is picked", async () => {
+    const user = setupUser();
+    renderCard();
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.click(screen.getByText("Local address"));
     expect(writeText).toHaveBeenCalledWith("0.0.0.0:15432");
+  });
+
+  it("copies the ssh command when that row is picked", async () => {
+    const user = setupUser();
+    renderCard();
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.click(screen.getByText("ssh command"));
+    expect(writeText).toHaveBeenCalledWith(SSH_CMD);
   });
 
   it("does not open the edit panel — copying is not editing", async () => {
     const user = setupUser();
     const { props } = renderCard();
-    await user.click(screen.getByRole("button", { name: /Copy local address/ }));
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.click(screen.getByText("Local address"));
     expect(props.onEdit).not.toHaveBeenCalled();
   });
 
   it("says what went to the clipboard", async () => {
     const user = setupUser();
     renderCard();
-    await user.click(screen.getByRole("button", { name: /Copy local address/ }));
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.click(screen.getByText("Local address"));
     const [toast] = useToasts.getState().toasts;
     expect(toast.body).toBe("0.0.0.0:15432");
   });
 
-  it("offers the ssh command on a right click", async () => {
+  it("right-click still opens the same menu", async () => {
     const user = setupUser();
     renderCard();
-    fireEvent.contextMenu(screen.getByRole("button", { name: /Copy local address/ }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Copy" }));
     await user.click(screen.getByText("ssh command"));
-    expect(writeText).toHaveBeenCalledWith(
-      "ssh -L 0.0.0.0:15432:db.internal:5432 -i /home/me/.ssh/id_ed25519 ec2-user@10.0.0.9",
-    );
-  });
-
-  it("choosing from that menu does not open the edit panel either", async () => {
-    const user = setupUser();
-    const { props } = renderCard();
-    fireEvent.contextMenu(screen.getByRole("button", { name: /Copy local address/ }));
-    await user.click(screen.getByText("ssh command"));
-    expect(props.onEdit).not.toHaveBeenCalled();
-  });
-
-  it("the menu also copies the plain address", async () => {
-    const user = setupUser();
-    renderCard();
-    fireEvent.contextMenu(screen.getByRole("button", { name: /Copy local address/ }));
-    await user.click(screen.getByText("Local address"));
-    expect(writeText).toHaveBeenCalledWith("0.0.0.0:15432");
+    expect(writeText).toHaveBeenCalledWith(SSH_CMD);
   });
 });
 
