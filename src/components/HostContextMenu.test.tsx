@@ -67,3 +67,21 @@ describe("a submenu row", () => {
     expect(row).toHaveAttribute("aria-expanded", "true");
   });
 });
+
+describe("a row hint", () => {
+  it("shows the preview value next to the label", () => {
+    const menu: MenuItem[] = [
+      { label: "Local address", hint: "127.0.0.1:25432", onClick: () => {} },
+    ];
+    render(<HostContextMenu x={10} y={10} items={menu} onClose={() => {}} />);
+    const row = screen.getByRole("menuitem", { name: /Local address/ });
+    expect(row).toHaveTextContent("Local address");
+    expect(row).toHaveTextContent("127.0.0.1:25432");
+  });
+
+  it("an empty hint renders nothing extra", () => {
+    const menu: MenuItem[] = [{ label: "Copy", hint: "", onClick: () => {} }];
+    render(<HostContextMenu x={10} y={10} items={menu} onClose={() => {}} />);
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toHaveTextContent("Copy");
+  });
+});
