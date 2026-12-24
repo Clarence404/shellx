@@ -997,13 +997,6 @@ export function TunnelCard({
     keyPath: host.auth_method === "publickey" ? host.key_path : null,
   };
 
-  /** A left click keeps doing the common thing — paste the address into
-   *  a database client. The command lives behind a right-click so the
-   *  button stays one button. */
-  function handleCopy() {
-    copyText(localAddress(cmdInput), t("Local address"));
-  }
-
   async function handleConfirmDelete() {
     disarmDelete();
     onMarkStopIntent(rule.id);
@@ -1146,8 +1139,14 @@ export function TunnelCard({
           style={{ display: "inline-flex" }}
         >
           <IconButton
-            onClick={handleCopy}
-            title={copied ? t("Copied") : `${t("Copy local address")} · ${t("right-click for more")}`}
+            // A plain click opens the menu — both the address and the ssh
+            // command are right there with their values, instead of hiding
+            // the command behind a right-click no one discovers.
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setCopyMenu({ x: r.right, y: r.bottom + 4 });
+            }}
+            title={copied ? t("Copied") : t("Copy")}
             tone={copied ? "success" : undefined}
           >
             {copied ? <Check size={12} strokeWidth={3} /> : <Copy size={12} />}
@@ -1215,6 +1214,7 @@ export function TunnelCard({
             {
               label: t("Local address"),
               icon: <Copy size={12} />,
+              hint: localAddress(cmdInput),
               onClick: () => copyText(localAddress(cmdInput), t("Local address")),
             },
             {
@@ -1222,6 +1222,7 @@ export function TunnelCard({
               // copied here can rebuild the rule on another machine.
               label: t("ssh command"),
               icon: <Terminal size={12} />,
+              hint: sshCommand(cmdInput),
               onClick: () => copyText(sshCommand(cmdInput), t("ssh command")),
             },
           ] satisfies MenuItem[]}
@@ -1380,7 +1381,7 @@ function IconButton({
   children, onClick, title, disabled, primary, tone,
 }: {
   children: React.ReactNode;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   title: string;
   disabled?: boolean;
   primary?: boolean;

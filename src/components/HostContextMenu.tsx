@@ -20,6 +20,10 @@ export type MenuItem =
       onClick: () => void;
       variant?: "danger";
       icon?: ReactNode;
+      /** Optional right-aligned preview, shown muted and monospaced and
+       *  truncated — e.g. the actual value a Copy row will copy, so the
+       *  menu says what each choice does rather than only naming it. */
+      hint?: ReactNode;
     }
   | { kind: "separator" }
   | { kind: "section"; label: string }
@@ -139,6 +143,16 @@ function renderItems(items: MenuItem[], onClose: () => void): ReactNode {
           }}>{it.icon}</span>
         )}
         <span>{it.label}</span>
+        {it.hint !== undefined && it.hint !== "" && (
+          <span style={{
+            marginLeft: "auto", paddingLeft: 14,
+            fontFamily: "var(--font-mono, monospace)",
+            fontSize: "calc(var(--font-ui-size) - 1px)",
+            color: "var(--text-3)",
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+            maxWidth: 200,
+          }}>{it.hint}</span>
+        )}
       </button>
     );
   });
