@@ -1202,9 +1202,17 @@ export function TunnelCard({
         </div>
       )}
       {copyMenu && (
-        // Rendered inside the row, so without this a click on a menu item
-        // bubbles to the row's onClick and opens the edit panel behind it.
-        <span onClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+        // Rendered inside the row, so without the stopPropagation a click on a
+        // menu item bubbles to the row's onClick and opens the edit panel
+        // behind it. position:absolute keeps this wrapper out of the row's
+        // flex flow — otherwise it counts as one more flex item and its gap
+        // nudges the action buttons left the moment the menu opens. The menu
+        // itself is position:fixed, placed by x/y, so this has no visual size.
+        <span
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.stopPropagation()}
+          style={{ position: "absolute" }}
+        >
         <HostContextMenu
           x={copyMenu.x}
           y={copyMenu.y}
